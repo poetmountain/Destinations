@@ -32,25 +32,35 @@ struct SplitViewSwiftUIExampleApp: App, AppDestinationTypes {
             presentationType: .replaceCurrent,
             assistantType: .basic)
 
+        // selecting a group of colors in the sidebar shows its shades in the content column
+        let groupSelection = DestinationPresentation<DestinationType, AppContentType, TabType>(
+            destinationType: .colorsList,
+            presentationType: .splitView(column: SplitViewColumn(swiftUI: .content)),
+            assistantType: .basic)
+
+        // selecting a shade in the content column shows it in the detail column
         let colorSelection = DestinationPresentation<DestinationType, AppContentType, TabType>(
             destinationType: .colorDetail,
             presentationType: .splitView(column: SplitViewColumn(swiftUI: .detail)),
             assistantType: .basic)
  
-        let splitViewProvider = SplitViewProvider(initialContent: [.sidebar: .colorsList, .detail: .colorDetail])
+        let splitViewProvider = SplitViewProvider(initialContent: [.sidebar: .colorGroups, .content: .colorsList, .detail: .colorDetail])
         
-        let colorsListRetrieveAction = InteractorConfiguration<ColorsListView.InteractorType, ColorsDatasource>(
-            interactorType: .colors,
+        let colorGroupsRetrieveAction = InteractorConfiguration<ColorGroupsListView.InteractorType, ColorGroupsDatasource>(
+            interactorType: .colorGroups,
             actionType: .retrieve,
             assistantType: .basicAsync)
         
-        let colorsListProvider = ColorsListProvider(presentationsData: [.color: colorSelection], interactorsData: [.retrieveInitialColors: colorsListRetrieveAction])
+        let colorGroupsListProvider = ColorGroupsListProvider(presentationsData: [.group: groupSelection], interactorsData: [.retrieveInitialGroups: colorGroupsRetrieveAction])
+
+        let colorsListProvider = ColorsListProvider(presentationsData: [.color: colorSelection])
         
         let colorDetailProvider = ColorDetailProvider()
 
 
         let providers: [RouteDestinationType: any ViewDestinationProviding] = [
             .splitView: splitViewProvider,
+            .colorGroups: colorGroupsListProvider,
             .colorsList: colorsListProvider,
             .colorDetail: colorDetailProvider
         ]

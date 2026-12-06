@@ -14,7 +14,8 @@ Multiple related Interactor requests run as one async unit: serial chains, paral
 ## Core rules
 
 - Steps are `ActionConfiguration`s; give each an `identifier` (an enum case) if you'll read its result.
-- `.step(_:inputTransformer:)` converts the *previous* step's output for this step; it has no effect on the first step. `.output()` is deprecated.
+- `.step(_:inputTransformer:)` transforms the *previous* step's output (content type to content type) for this step; it has no effect on the first step. Branch path transformers transform a path's output the same way. `.output()` is deprecated.
+- To convert a step's Interactor types to the content type, use the `.transformer(request:result:)` assistant type, as with `InteractorConfiguration`. A `.custom` assistant transforms its results with its own `resultTransformer` property; only use `ActionConfiguration`'s `resultTransformer:` when one step needs a different transformation than that assistant's own.
 - Static sequences (the same steps every run) are built in the Provider and bound to an Event in `interactorsData`; run them with `performActions(for:content:)`. Either an `ActionSequenceConfiguration` or an `ActionGroupConfiguration` can be bound directly. Pass per-run data as the `content:`.
 - Sequences that must be built dynamically (steps or step actions depend on runtime data, e.g. one download step per URL) are built in the state model and run with `performActions(configuration:content:)`; list their Event in the Provider's `preflightIgnoredEvents`. A missing Interactor then only surfaces as `DestinationsError.unregisteredInteractor` when run.
 - `performActions` only runs `ActionCollectionConfiguring` types (sequences and groups). For an Event bound to a single `InteractorConfiguration`, use `performAction(for:content:)`; `performActions(for:content:)` returns `DestinationsError.incompatibleType` for it.
@@ -119,7 +120,8 @@ Built-ins: `BooleanCondition`, `AllSatisfyCondition`, `AnySatisfyCondition`, and
 var sequenceTask: Task<Void, Never>?
 
 func run() {
-    sequenceTask = Task { [weak self] in
+    // capture `pipeline` (a property here) directly, so `self` stays weak
+    sequenceTask = Task { [weak self, pipeline] in
         let result = await self?.destination?.performActions(configuration: pipeline, content: nil)
         switch result {
             case .success(let results):

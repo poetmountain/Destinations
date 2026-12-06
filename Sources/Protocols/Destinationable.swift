@@ -516,6 +516,8 @@ public extension Destinationable {
                     configuration.contentType = model
                 }
                 
+                configuration.isNavigationPathAlreadyUpdated = data.isNavigationPathAlreadyUpdated
+                
                 strongSelf.internalState.systemNavigationConfigurations?.configurations[type] = configuration
                 
                 presentationClosure(configuration)
@@ -565,9 +567,8 @@ public extension Destinationable {
                             return .failure(DestinationsError.interactorNotFound(message: message))
                         }
                         
-                        let resultTransformer = internalState.resultTransformers[eventType]
-                        
-                        return await assistant.resolveAsyncRequest(destination: self, actionType: actionType, content: content, resultTransformer: resultTransformer)
+                        // An event's result transformer is held by its assistant, such as one built for the `transformer` assistant type, so none is passed here
+                        return await assistant.resolveAsyncRequest(destination: self, actionType: actionType, content: content, resultTransformer: nil)
 
                     }
 
@@ -770,6 +771,7 @@ public extension Destinationable {
                     closure.data.currentDestinationID = self.id
                     if let options = options as? SystemNavigationOptions {
                         closure.data.actionTargetID = options.targetID
+                        closure.data.isNavigationPathAlreadyUpdated = options.isNavigationPathAlreadyUpdated
                     } else {
                         closure.data.actionTargetID = self.id
                     }

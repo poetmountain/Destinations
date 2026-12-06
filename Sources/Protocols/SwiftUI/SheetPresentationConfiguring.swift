@@ -29,12 +29,20 @@ public protocol SheetPresentationConfiguring: Identifiable, Equatable {
     
     /// Specifies detents to the be used for the sheet.
     var presentationDetents: Set<PresentationDetent> { get set }
+
+    /// The sheet's currently selected detent. When this property is `nil` the selected detent isn't tracked.
+    ///
+    /// By setting onChange handlers for the `destinationSheetSelectedDetent` Environment value and for this property, you can create bidirectional updates to allow for programmatic control of the current sheet detent, while still supporting user interactions to change it.
+    var selectedDetent: PresentationDetent? { get set }
     
     /// Specifies the content interaction mode of the sheet. This is useful if you have content which needs to scroll inside your sheet.
     var contentInteractionMode: PresentationContentInteraction { get set }
     
     /// Specifies whether the user can interact with content behind the presented sheet.
     var backgroundInteractionMode: PresentationBackgroundInteraction { get set }
+
+    /// The alignment of the sheet's content when the sheet is larger than its content.
+    var contentAlignment: Alignment { get set }
     
     /// A closure to be run after a sheet has been dismissed.
     var dismissedClosure: (@MainActor () -> Void)? { get set }

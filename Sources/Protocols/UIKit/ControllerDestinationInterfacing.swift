@@ -35,6 +35,21 @@ public extension ControllerDestinationInterfacing {
     
 }
 
+extension ControllerDestinationInterfacing {
+    /// Returns whether this controller is the container controller, or is contained by it.
+    /// - Parameter container: The controller which may contain this controller.
+    func isContained(in container: UIViewController) -> Bool {
+        var currentController: UIViewController? = self
+        while let candidate = currentController {
+            if candidate === container {
+                return true
+            }
+            currentController = candidate.parent
+        }
+        return false
+    }
+}
+
 /// This protocol represents a `UINavigationController` that is associated with a Destination.
 public protocol NavigationControllerDestinationInterfacing: ControllerDestinationInterfacing, UINavigationController where DestinationState: NavigationDestinationStateable<Destination> {
 

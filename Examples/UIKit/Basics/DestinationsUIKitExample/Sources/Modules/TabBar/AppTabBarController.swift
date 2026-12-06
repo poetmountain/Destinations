@@ -27,6 +27,15 @@ final class AppTabBarController: UITabBarController, TabBarControllerDestination
     init(destination: Destination) {
         self.destinationState = DestinationInterfaceState(destination: destination)
         super.init(nibName: nil, bundle: nil)
+
+        // UITab-based tabs can display as a sidebar, such as on iPad or the inner display of iPhone Duo
+        mode = .automatic
+        
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            sidebar.preferredPlacement = .sidebar
+        }
+        #endif
     }
     
     required init?(coder: NSCoder) {
@@ -46,22 +55,18 @@ final class AppTabBarController: UITabBarController, TabBarControllerDestination
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()
 
-        appearance.stackedLayoutAppearance.normal.titlePositionAdjustment =  UIOffset(horizontal: 0, vertical: -16)
-        appearance.stackedLayoutAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.black, .font: UIFont.systemFont(ofSize: 18)]
+        appearance.stackedLayoutAppearance.normal.titlePositionAdjustment =  UIOffset(horizontal: 0, vertical: 4)
+        appearance.stackedLayoutAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.black, .font: UIFont.systemFont(ofSize: 14)]
         
-        appearance.stackedItemPositioning = .centered
-        appearance.stackedItemWidth = 90
+        appearance.stackedItemPositioning = .automatic
 
         self.tabBar.standardAppearance = appearance
         self.tabBar.scrollEdgeAppearance = appearance
     }
     
     
-    func customizeTabItem(for tab: AppTabType, controller: UIViewController) {
-        controller.tabBarItem = UITabBarItem(title: tab.tabName,
-                                            image: nil,
-                                            selectedImage: nil)
-                                .tabBarItemShowingOnlyText()
+    func customizeTab(for tab: AppTabType, controller: UIViewController) -> UITab? {
+        return UITab(title: tab.tabName, image: UIImage(systemName: tab.imageName), identifier: tab.rawValue) { _ in controller }
     }
 
 

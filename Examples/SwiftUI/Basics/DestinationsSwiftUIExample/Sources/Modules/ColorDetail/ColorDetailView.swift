@@ -75,7 +75,7 @@ struct ColorDetailView: ViewDestinationInterfacing, DestinationTypes {
 
         }
         .destinationSheet(presentation: stateModel.sheetPresentation)
-
+        .navigationTitle(stateModel.colorModel?.name ?? "")
     }
 
 }

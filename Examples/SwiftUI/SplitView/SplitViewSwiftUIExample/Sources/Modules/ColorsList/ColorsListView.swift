@@ -15,14 +15,11 @@ final class ColorsListInterfaceState: DestinationStateable, AppDestinationTypes 
     @AutoCaseIterable
     enum Events: EventTypeable {
         case color
-        case retrieveInitialColors
 
         var rawValue: String {
             switch self {
                 case .color:
                     return "color"
-                case .retrieveInitialColors:
-                    return "retrieveInitialColors"
             }
         }
 
@@ -71,6 +68,7 @@ struct ColorsListView: ViewDestinationInterfacing, AppDestinationTypes {
                 }
                 .listStyle(.plain)
                 .id(destination().id)
+                .navigationTitle(stateModel.title)
                 .onChange(of: stateModel.selectedItem, { [weak stateModel = stateModel] (oldValue: UUID?, newValue: UUID?) in
                     if let newValue, let stateModel, let item = stateModel.items.first(where: { $0.id == newValue }) {
                         stateModel.handleEvent(.color, content: .color(model: item))

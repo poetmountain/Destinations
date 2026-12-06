@@ -9,7 +9,7 @@
 import XCTest
 import UIKit
 @testable import DestinationsUIKit
-import Destinations
+@testable import Destinations
 
 @MainActor final class AppFlowTests: XCTestCase, DestinationTypes {
     typealias PresentationConfiguration = DestinationPresentation<DestinationType, AppContentType, TabType>
@@ -546,12 +546,250 @@ import Destinations
         // replace Destination in detail column
         appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .splitView(column: SplitViewColumn(uiKit: .secondary)), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
                             
-        // SplitView started with one colorDetail, so presenting a new colorDetail in that column should add another to the nav controller
-        XCTAssertEqual(appFlow.activeDestinations.count(where: { $0.type == .colorDetail }), 2)
+        // SplitView started with one colorDetail as the column's root, so presenting a new colorDetail in that column should replace it
+        XCTAssertEqual(appFlow.activeDestinations.count(where: { $0.type == .colorDetail }), 1)
         
     }
     
     
+    func test_splitview_flow_becomes_delegate_when_none_is_assigned() {
+        guard let sceneDelegate else {
+            XCTFail("No scene delegate present")
+            return
+        }
+
+        let startPath: [PresentationConfiguration] = [
+            PresentationConfiguration(destinationType: .start, presentationType: .replaceCurrent, assistantType: .basic),
+            PresentationConfiguration(destinationType: .splitView, presentationType: .addToCurrent, assistantType: .basic)
+        ]
+        let startingDestination = PresentationConfiguration(presentationType: .destinationPath(path: startPath), assistantType: .basic)
+
+        let providers: [RouteDestinationType: any ControllerDestinationProviding] = [
+            .start: StartProvider(),
+            .splitView: SplitViewProvider(initialContent: [.primary: .colorsList, .secondary: .colorDetail]),
+            .colorsList: TestColorsListProvider(),
+            .colorDetail: ColorDetailProvider(),
+            .home: HomeProvider()
+        ]
+
+        let baseController = try? XCTUnwrap(sceneDelegate.rootController as? any ControllerDestinationInterfacing, "couldn't find base controller")
+
+        let appFlow = ControllerFlow(destinationProviders: providers, startingDestination: startingDestination, routesToIgnore: [.colorDetailSwiftUI, .sheet, .tabBar(tabs: []), .colorNav, .swiftUI])
+        if let root = baseController {
+            appFlow.assignBaseController(root)
+        }
+        appFlow.start()
+
+        guard let splitViewController = (appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any ControllerDestinationable)?.currentController() as? UISplitViewController else {
+            XCTFail("Expected a split view controller")
+            return
+        }
+
+        XCTAssertTrue(splitViewController.delegate === appFlow, "Expected the Flow to become the split view controller's delegate")
+    }
+
+    func test_splitview_keeps_app_delegate() {
+        guard let sceneDelegate else {
+            XCTFail("No scene delegate present")
+            return
+        }
+
+        let startPath: [PresentationConfiguration] = [
+            PresentationConfiguration(destinationType: .start, presentationType: .replaceCurrent, assistantType: .basic),
+            PresentationConfiguration(destinationType: .splitView, presentationType: .addToCurrent, assistantType: .basic)
+        ]
+        let startingDestination = PresentationConfiguration(presentationType: .destinationPath(path: startPath), assistantType: .basic)
+
+        let appDelegate = TestSplitViewDelegate()
+        let providers: [RouteDestinationType: any ControllerDestinationProviding] = [
+            .start: StartProvider(),
+            .splitView: SplitViewProvider(initialContent: [.primary: .colorsList, .secondary: .colorDetail], splitViewDelegate: appDelegate),
+            .colorsList: TestColorsListProvider(),
+            .colorDetail: ColorDetailProvider(),
+            .home: HomeProvider()
+        ]
+
+        let baseController = try? XCTUnwrap(sceneDelegate.rootController as? any ControllerDestinationInterfacing, "couldn't find base controller")
+
+        let appFlow = ControllerFlow(destinationProviders: providers, startingDestination: startingDestination, routesToIgnore: [.colorDetailSwiftUI, .sheet, .tabBar(tabs: []), .colorNav, .swiftUI])
+        if let root = baseController {
+            appFlow.assignBaseController(root)
+        }
+        appFlow.start()
+
+        guard let splitViewController = (appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any ControllerDestinationable)?.currentController() as? UISplitViewController else {
+            XCTFail("Expected a split view controller")
+            return
+        }
+
+        XCTAssertTrue(splitViewController.delegate === appDelegate, "Expected the app's delegate not to be replaced")
+    }
+
+    func test_splitview_back_navigation_updates_current_destination_when_collapsed() {
+        assertCollapsedBackNavigationUpdatesCurrentDestination(splitViewDelegate: nil)
+    }
+
+    func test_splitview_back_navigation_updates_current_destination_with_app_delegate() {
+        // the app's delegate keeps the current Destination in sync by calling updateCurrentDestinationForVisibleColumn()
+        let appDelegate = TestSplitViewDelegate()
+        assertCollapsedBackNavigationUpdatesCurrentDestination(splitViewDelegate: appDelegate)
+    }
+
+    private func assertCollapsedBackNavigationUpdatesCurrentDestination(splitViewDelegate: (any UISplitViewControllerDelegate)?) {
+        guard let sceneDelegate else {
+            XCTFail("No scene delegate present")
+            return
+        }
+
+        let startPath: [PresentationConfiguration] = [
+            PresentationConfiguration(destinationType: .start, presentationType: .replaceCurrent, assistantType: .basic),
+            PresentationConfiguration(destinationType: .splitView, presentationType: .addToCurrent, assistantType: .basic)
+        ]
+        let startingDestination = PresentationConfiguration(presentationType: .destinationPath(path: startPath), assistantType: .basic)
+
+        let providers: [RouteDestinationType: any ControllerDestinationProviding] = [
+            .start: StartProvider(),
+            .splitView: SplitViewProvider(initialContent: [.primary: .colorsList, .secondary: .colorDetail], splitViewDelegate: splitViewDelegate),
+            .colorsList: TestColorsListProvider(),
+            .colorDetail: ColorDetailProvider(),
+            .home: HomeProvider()
+        ]
+
+        let baseController = try? XCTUnwrap(sceneDelegate.rootController as? any ControllerDestinationInterfacing, "couldn't find base controller")
+
+        // a compact width collapses the split view
+        sceneDelegate.rootController?.traitOverrides.horizontalSizeClass = .compact
+
+        let appFlow = ControllerFlow(destinationProviders: providers, startingDestination: startingDestination, routesToIgnore: [.colorDetailSwiftUI, .sheet, .tabBar(tabs: []), .colorNav, .swiftUI])
+        if let root = baseController {
+            appFlow.assignBaseController(root)
+        }
+        appFlow.start()
+        wait(timeout: 0.5)
+
+        guard let splitViewDestination = appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any SplitViewControllerDestinationable<DestinationType, ContentType, TabType>, let splitViewController = splitViewDestination.currentController() else {
+            XCTFail("Expected a split view")
+            return
+        }
+        XCTAssertTrue(splitViewController.isCollapsed, "Expected the split view to be collapsed")
+
+        // present a color in the secondary column, which is shown on top of the collapsed stack
+        appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .splitView(column: SplitViewColumn(uiKit: .secondary)), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
+        wait(timeout: 1.0)
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorDetail)
+
+        // go back to the primary column, as with the system back button
+        splitViewController.show(.primary)
+        wait(timeout: 1.0)
+
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorsList, "Expected the primary column's Destination to become current, but found \(String(describing: appFlow.currentDestination?.type))")
+        XCTAssertEqual(splitViewDestination.currentChildDestination()?.type, .colorsList)
+    }
+
+    func test_splitview_sync_keeps_sheet_presented_over_collapsed_split_view_current() {
+        guard let sceneDelegate else {
+            XCTFail("No scene delegate present")
+            return
+        }
+
+        let startPath: [PresentationConfiguration] = [
+            PresentationConfiguration(destinationType: .start, presentationType: .replaceCurrent, assistantType: .basic),
+            PresentationConfiguration(destinationType: .splitView, presentationType: .addToCurrent, assistantType: .basic)
+        ]
+        let startingDestination = PresentationConfiguration(presentationType: .destinationPath(path: startPath), assistantType: .basic)
+
+        let providers: [RouteDestinationType: any ControllerDestinationProviding] = [
+            .start: StartProvider(),
+            .splitView: SplitViewProvider(initialContent: [.primary: .colorsList, .secondary: .colorDetail]),
+            .colorsList: TestColorsListProvider(),
+            .colorDetail: ColorDetailProvider(),
+            .home: HomeProvider()
+        ]
+
+        let baseController = try? XCTUnwrap(sceneDelegate.rootController as? any ControllerDestinationInterfacing, "couldn't find base controller")
+
+        // a compact width collapses the split view
+        sceneDelegate.rootController?.traitOverrides.horizontalSizeClass = .compact
+
+        let appFlow = ControllerFlow(destinationProviders: providers, startingDestination: startingDestination, routesToIgnore: [.colorDetailSwiftUI, .sheet, .tabBar(tabs: []), .colorNav, .swiftUI])
+        if let root = baseController {
+            appFlow.assignBaseController(root)
+        }
+        appFlow.start()
+        wait(timeout: 0.5)
+
+        guard let splitViewDestination = appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any SplitViewControllerDestinationable<DestinationType, ContentType, TabType>, let splitViewController = splitViewDestination.currentController() else {
+            XCTFail("Expected a split view")
+            return
+        }
+        XCTAssertTrue(splitViewController.isCollapsed, "Expected the split view to be collapsed")
+
+        // present a sheet over the split view
+        appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .sheet(type: .present), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
+        wait(timeout: 1.0)
+
+        guard let sheetDestination = appFlow.currentDestination else {
+            XCTFail("Expected the sheet's Destination to be current")
+            return
+        }
+        XCTAssertNil(splitViewDestination.column(containing: sheetDestination.id), "Expected the sheet's Destination to be outside the split view")
+
+        // simulate the split view's visible column changing while the sheet is still active, such as when it collapses after iPhone Duo is folded
+        splitViewController.show(.primary)
+        splitViewDestination.updateCurrentDestinationForVisibleColumn()
+        wait(timeout: 1.0)
+
+        XCTAssertEqual(appFlow.currentDestination?.id, sheetDestination.id, "Expected the sheet's Destination to remain current, but found \(String(describing: appFlow.currentDestination?.type))")
+    }
+
+    func test_splitview_presentation_removes_replaced_column_destination() {
+        guard let sceneDelegate else {
+            XCTFail("No scene delegate present")
+            return
+        }
+
+        let startPath: [PresentationConfiguration] = [
+            PresentationConfiguration(destinationType: .start, presentationType: .replaceCurrent, assistantType: .basic),
+            PresentationConfiguration(destinationType: .splitView, presentationType: .addToCurrent, assistantType: .basic)
+        ]
+        let startingDestination = PresentationConfiguration(presentationType: .destinationPath(path: startPath), assistantType: .basic)
+
+        let providers: [RouteDestinationType: any ControllerDestinationProviding] = [
+            .start: StartProvider(),
+            .splitView: SplitViewProvider(initialContent: [.primary: .colorsList, .secondary: .colorDetail]),
+            .colorsList: TestColorsListProvider(),
+            .colorDetail: ColorDetailProvider(),
+            .home: HomeProvider()
+        ]
+
+        let baseController = try? XCTUnwrap(sceneDelegate.rootController as? any ControllerDestinationInterfacing, "couldn't find base controller")
+
+        let appFlow = ControllerFlow(destinationProviders: providers, startingDestination: startingDestination, routesToIgnore: [.colorDetailSwiftUI, .sheet, .tabBar(tabs: []), .colorNav, .swiftUI])
+        if let root = baseController {
+            appFlow.assignBaseController(root)
+        }
+        appFlow.start()
+        wait(timeout: 0.5)
+
+        guard let splitViewDestination = appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any SplitViewControllerDestinationable<DestinationType, ContentType, TabType> else {
+            XCTFail("Expected a split view")
+            return
+        }
+        let initialDetailID = splitViewDestination.currentDestination(for: .secondary)?.id
+
+        // present two colors in the secondary column, each replacing the previous one
+        for color in [ColorViewModel(color: .green, name: "green"), ColorViewModel(color: .blue, name: "blue")] {
+            appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .splitView(column: SplitViewColumn(uiKit: .secondary)), contentType: .color(model: color), assistantType: .basic))
+            wait(timeout: 0.5)
+        }
+
+        let detailDestinations = appFlow.activeDestinations.filter { $0.type == .colorDetail }
+        XCTAssertEqual(detailDestinations.count, 1, "Expected only the last presented color detail to remain in the Flow, but found \(detailDestinations.count)")
+        XCTAssertEqual(detailDestinations.first?.id, splitViewDestination.currentDestination(for: .secondary)?.id)
+        XCTAssertFalse(appFlow.activeDestinations.contains { $0.id == initialDetailID })
+        XCTAssertEqual(splitViewDestination.childDestinations().count, 2)
+    }
+
     func test_replace_destination_in_navigation_stack() {
         guard let sceneDelegate else {
             XCTFail("No scene delegate present")
@@ -706,9 +944,59 @@ import Destinations
         
         XCTAssertEqual(afterBackDestination?.type, home?.type, "Expected currentChildDestination to be the previous Destination \(String(describing: home?.type)), but found \(String(describing: afterBackDestination?.type))")
 
-        
+
     }
-    
+
+    func test_navigation_controller_removing_multiple_destinations() {
+        guard let sceneDelegate else {
+            XCTFail("No scene delegate present")
+            return
+        }
+
+        let startPath: [PresentationConfiguration] = [
+            PresentationConfiguration(destinationType: .start, presentationType: .replaceCurrent, assistantType: .basic),
+            PresentationConfiguration(destinationType: .colorsList, presentationType: .navigationStack(type: .present), assistantType: .basic)
+        ]
+        let startingDestination = PresentationConfiguration(presentationType: .destinationPath(path: startPath), assistantType: .basic)
+
+        let providers: [RouteDestinationType: any ControllerDestinationProviding] = [
+            .start: StartProvider(),
+            .colorsList: TestColorsListProvider(),
+            .colorDetail: ColorDetailProvider(),
+            .navController: NavigationControllerProvider(),
+            .home: HomeProvider()
+        ]
+
+        let baseController = try? XCTUnwrap(sceneDelegate.rootController as? any ControllerDestinationInterfacing, "couldn't find base controller")
+
+        let appFlow = ControllerFlow(destinationProviders: providers, startingDestination: startingDestination, routesToIgnore: [.colorDetailSwiftUI, .swiftUI, .tabBar(tabs: []), .sheet, .colorNav])
+        if let root = baseController {
+            appFlow.assignBaseController(root)
+        }
+        appFlow.start()
+
+        guard let navDestination = appFlow.rootDestination as? any NavigatingControllerDestinationable<DestinationType, AppContentType, TabType>, let navController = navDestination.currentController() else {
+            XCTFail("Could not find Navigation Controller destination")
+            return
+        }
+
+        let home = appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .home, presentationType: .navigationStack(type: .present), assistantType: .basic))
+        wait(timeout: 0.3)
+        let detail = appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .navigationStack(type: .present), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
+        wait(timeout: 0.3)
+
+        XCTAssertEqual(navDestination.navigator()?.navigationPath.count, 3)
+
+        // simulates choosing the root from the back button menu, which UIKit performs without Destinations
+        navController.popToRootViewController(animated: false)
+        wait(timeout: 0.5)
+
+        XCTAssertEqual(navDestination.childDestinations().count, 1)
+        XCTAssertEqual(navDestination.navigator()?.navigationPath.count, 1)
+        XCTAssertFalse(appFlow.activeDestinations.contains(where: { $0.id == home?.id || $0.id == detail?.id }), "Expected the removed Destinations to be removed from the Flow, found \(appFlow.activeDestinations.map { $0.type })")
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorsList)
+    }
+
     func test_sheet_presentation() {
         guard let sceneDelegate else {
             XCTFail("No scene delegate present")
@@ -798,5 +1086,25 @@ extension AppFlowTests {
         } else {
             XCTFail("expected colorsList, found \(String(describing: appFlow.currentDestination?.type)) instead")
         }
+    }
+}
+
+/// A split view controller delegate assigned by an app, which keeps the current Destination in sync by calling the split view Destination's sync method.
+final class TestSplitViewDelegate: NSObject, UISplitViewControllerDelegate {
+
+    func splitViewController(_ svc: UISplitViewController, willShow column: UISplitViewController.Column) {
+        updateCurrentDestination(in: svc)
+    }
+
+    func splitViewController(_ svc: UISplitViewController, willHide column: UISplitViewController.Column) {
+        updateCurrentDestination(in: svc)
+    }
+
+    func splitViewControllerDidCollapse(_ svc: UISplitViewController) {
+        updateCurrentDestination(in: svc)
+    }
+
+    private func updateCurrentDestination(in splitViewController: UISplitViewController) {
+        (splitViewController as? any SplitViewControllerDestinationInterfacing)?.destination().updateCurrentDestinationForVisibleColumn()
     }
 }

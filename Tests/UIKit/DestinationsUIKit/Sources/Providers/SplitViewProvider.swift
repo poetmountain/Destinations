@@ -18,6 +18,9 @@ struct SplitViewProvider: ControllerDestinationProviding, DestinationTypes {
     public var interactorsData: [Destination.EventType: any InteractorConfiguring<Destination.InteractorType>] = [:]
     
     var initialContent: [UISplitViewController.Column: RouteDestinationType]
+
+    /// A delegate the app assigns to the split view controller, which Destinations should keep forwarding delegate calls to.
+    var splitViewDelegate: (any UISplitViewControllerDelegate)? = nil
     
     public func buildDestination(destinationPresentations: AppDestinationConfigurations<Destination.EventType, DestinationType, AppContentType, TabType>?, navigationPresentations: AppDestinationConfigurations<SystemNavigationType, DestinationType, ContentType, TabType>?, configuration: DestinationPresentation<DestinationType, AppContentType, TabType>, appFlow: some ControllerFlowable<DestinationType, AppContentType, TabType>) -> Destination? {
                 
@@ -42,6 +45,7 @@ struct SplitViewProvider: ControllerDestinationProviding, DestinationTypes {
 
         let splitViewController = SplitViewController(destination: splitViewDestination, style: .doubleColumn)
         splitViewController.preferredDisplayMode = .oneBesideSecondary
+        splitViewController.delegate = splitViewDelegate
         splitViewDestination.assignAssociatedController(controller: splitViewController)
         
         return splitViewDestination

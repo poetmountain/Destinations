@@ -26,7 +26,10 @@ final class ColorCell: UICollectionViewCell {
     
     override init(frame: CGRect) {
         super.init(frame: frame)
-                
+
+        // hide the focus halo iPad draws around a focused cell, while keeping keyboard navigation
+        focusEffect = nil
+
         setupUI()
     }
     

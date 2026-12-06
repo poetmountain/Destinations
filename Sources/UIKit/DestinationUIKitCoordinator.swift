@@ -55,7 +55,7 @@ import UIKit
         
         destinationToPresent = destination
             
-        configuration.handlePresentation(destinationToPresent: destination, rootController: baseController, currentDestination: currentDestination, parentOfCurrentDestination: parentOfCurrentDestination, removeDestinationClosure: removeDestinationClosure)
+        configuration.handlePresentation(destinationToPresent: destination, rootController: baseController, currentDestination: currentDestination, parentOfCurrentDestination: parentOfCurrentDestination, removeDestinationClosure: removeDestinationClosure, presentationDelegate: self)
         
         if let navController = newController?.navigationController {
             navController.delegate = self
@@ -64,7 +64,12 @@ import UIKit
         } else if let navController = newController as? UINavigationController, navController.delegate == nil {
             navController.delegate = self
         }
-        
+
+        // listen for the user dismissing a presented sheet, such as with a swipe, unless the app is already handling the sheet's presentation controller
+        if case .sheet(type: .present, options: _) = configuration.presentationType, let newController, newController.presentingViewController != nil, let presentationController = newController.presentationController, presentationController.delegate == nil {
+            presentationController.delegate = self
+        }
+
     }
 
     
@@ -100,22 +105,84 @@ import UIKit
     }
     
     
-    // MARK: - UINavigationControllerDelegate methods
-    
-    /// UINavigationControllerDelegate delegate method
-    public func navigationController(_ navigationController: UINavigationController, animationControllerFor operation: UINavigationController.Operation, from fromVC: UIViewController, to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        
-        handleMovement(from: fromVC, to: toVC)
+    /// Removes Destinations whose view controllers are no longer in a navigation controller's stack, such as after a user presses the system back button, completes an edge swipe gesture, or the back button menu removes them.
+    ///
+    /// This function is used to keep Destinations routing state in sync with system navigation changes that weren't initiated through the Destinations ecosystem.
+    /// - Parameters:
+    ///   - navigationControllerDestination: The Destination which manages the navigation controller.
+    ///   - navigationController: The navigation controller whose stack should be compared against the Destination's children.
+    ///   - displayedController: The view controller which has just been displayed.
+    func synchronizeNavigationStack(of navigationControllerDestination: any NavigatingControllerDestinationable, navigationController: UINavigationController, displayedController: UIViewController) {
+        let stackControllers = navigationController.viewControllers
 
-        return nil
+        // compares the Destination objects that are in the NavigatingControllerDestinationable object with the actual controllers still in the UINavigationController, and collects the Destination identifiers of the excess to remove
+        let removedIDs: [UUID] = navigationControllerDestination.childDestinations().compactMap { child in
+            guard let childController = (child as? any ControllerDestinationable)?.currentController() else { return nil }
+            return stackControllers.contains(where: { $0 === childController }) ? nil : child.id
+        }
+        guard !removedIDs.isEmpty else { return }
+
+        // remove the deepest Destinations in the navigation stack first so each removal also removes the last element of the navigator's path
+        for removedID in removedIDs.reversed() {
+            removeDestinationClosure?(removedID)
+        }
+
+        // tell the Flow to change the current Destination to the one that was changed to by a system navigation so that the Flow stays in sync with the current routing state
+        if let displayedController = displayedController as? any DestinationInterfacing {
+            delegate?.didRequestCurrentDestinationChange(newDestinationID: displayedController.destination().id)
+        }
     }
-    
-    /// UINavigationControllerDelegate delegate method
+
+
+    // MARK: - UINavigationControllerDelegate methods
+
+    // Note: `navigationController(_:animationControllerFor:from:to:)` isn't implemented because when the delegate implements it, UIKit disables the system's interactive pop gestures, even when the method returns nil.
+
     public func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
-        let vcCount = navigationController.viewControllers.count
-        guard (vcCount >= 2), animated == false else { return }
-        let previousVC = navigationController.viewControllers[vcCount-2]
-        
-        handleMovement(from: previousVC, to: viewController)
+        // navigation controllers managed by a Destination are reconciled once the transition finishes
+        guard !(navigationController is any NavigationControllerDestinationInterfacing) else { return }
+
+        if let transitionCoordinator = navigationController.transitionCoordinator, let fromVC = transitionCoordinator.viewController(forKey: .from) {
+            transitionCoordinator.animate(alongsideTransition: nil) { [weak self] context in
+                // a cancelled transition, such as an interactive pop the user abandons, leaves the stack unchanged
+                guard !context.isCancelled else { return }
+                self?.handleMovement(from: fromVC, to: viewController)
+            }
+
+        } else {
+            let controllersCount = navigationController.viewControllers.count
+            guard controllersCount >= 2 else { return }
+            handleMovement(from: navigationController.viewControllers[controllersCount-2], to: viewController)
+        }
+    }
+
+    public func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        guard let navigationDestination = (navigationController as? any NavigationControllerDestinationInterfacing)?.destination() as? any NavigatingControllerDestinationable else { return }
+
+        synchronizeNavigationStack(of: navigationDestination, navigationController: navigationController, displayedController: viewController)
+    }
+}
+
+
+// MARK: - UIAdaptivePresentationControllerDelegate methods
+
+extension DestinationUIKitCoordinator: UIAdaptivePresentationControllerDelegate {
+
+    /// UIAdaptivePresentationControllerDelegate delegate method
+    public func presentationControllerWillDismiss(_ presentationController: UIPresentationController) {
+        let sheetController = presentationController.presentedViewController
+        guard let sheetInterface = sheetController as? any DestinationInterfacing,
+                let transitionCoordinator = sheetController.transitionCoordinator else { return }
+
+        // The user is dismissing the sheet, such as with a swipe. Once the dismissal completes we should run the same system navigation that a Destinations-initiated dismissal uses.
+        transitionCoordinator.animate(alongsideTransition: nil) { context in
+            // the user can cancel an interactive dismissal, which leaves the sheet presented, so we shouldn't run the Destinations cleanup
+            guard !context.isCancelled else { return }
+
+            let destination = sheetInterface.destination()
+            guard !destination.isSystemNavigating() else { return }
+
+            destination.performSystemNavigationAction(navigationType: .dismissSheet, options: SystemNavigationOptions(targetID: destination.id, parentID: destination.parentDestinationID()))
+        }
     }
 }

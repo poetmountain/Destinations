@@ -266,18 +266,76 @@ public extension TabBarControllerDestinationable {
         activeTabs.removeAll()
         activeTabs = tabs
         
+        // Each tab displays its root Destination's controller, such as a navigation controller, rather than the Destination at the top of its navigation stack
         var childDestinations = [any ControllerDestinationable<DestinationType, ContentType, TabType>]()
         for tab in tabs {
-            if let destination = self.currentDestination(for: tab.type) {
+            if let destination = self.rootDestination(for: tab.type) {
                 childDestinations.append(destination)
             }
         }
         let childControllers = childDestinations.compactMap { $0.currentController() }
-        if let tabController = currentController() as? UITabBarController {
-            tabController.setViewControllers(childControllers, animated: false)
+        assignTabControllers(childControllers, for: tabs)
+        
+    }
+
+    /// Assigns the controllers displayed in each tab of this Destination's `UITabBarController`. On iOS 18 and later, if the controller provides `UITab` objects through ``TabBarControllerDestinationInterfacing/customizeTab(for:controller:)``, the tabs are assigned as `UITab`s, otherwise the controllers are assigned with `setViewControllers(_:animated:)`. This is used internally by Destinations.
+    /// - Parameters:
+    ///   - controllers: The controllers to display, in the same order as `tabs`.
+    ///   - tabs: The tabs to display the controllers in.
+    /// - Returns: Whether the tabs were assigned as `UITab` objects.
+    @discardableResult internal func assignTabControllers(_ controllers: [UIViewController], for tabs: [TabModel<TabType>]) -> Bool {
+        guard let tabController = currentController() as? UITabBarController else { return false }
+
+        if #available(iOS 18.0, *), let uiTabs = buildUITabs(controllers: controllers, for: tabs) {
+            tabController.setTabs(uiTabs, animated: false)
+            return true
         }
-        
-        
+
+        tabController.setViewControllers(controllers, animated: false)
+        return false
+    }
+
+    /// Returns the `UITab` objects for the specified controllers, or `nil` if this Destination's controller doesn't provide them. A tab whose controller is unchanged keeps its existing `UITab`. This is used internally by Destinations.
+    /// - Parameters:
+    ///   - controllers: The controllers to display, in the same order as `tabs`.
+    ///   - tabs: The tabs to display the controllers in.
+    /// - Returns: An array of `UITab` objects, if the controller provides them.
+    @available(iOS 18.0, *)
+    internal func buildUITabs(controllers: [UIViewController], for tabs: [TabModel<TabType>]) -> [UITab]? {
+        guard let tabController = currentController() as? any TabBarControllerDestinationInterfacing<TabType>, controllers.count == tabs.count else { return nil }
+
+        let existingTabs = tabController.tabs
+        var uiTabs: [UITab] = []
+
+        for (index, controller) in controllers.enumerated() {
+            // the system calls a tab's viewControllerProvider once and keeps the result, so a tab is only rebuilt when its controller changes
+            if let existingTab = existingTabs.first(where: { $0.viewController === controller }) {
+                uiTabs.append(existingTab)
+            } else if let tab = tabs[safe: index], let uiTab = tabController.customizeTab(for: tab.type, controller: controller) {
+                if uiTab.viewController !== controller {
+                    DestinationsSupport.logger.log("The UITab built for tab \(tab.type) doesn't provide the tab's controller. Its viewControllerProvider should return the controller passed to customizeTab(for:controller:).", category: .error)
+                }
+                uiTabs.append(uiTab)
+            } else {
+                return nil
+            }
+        }
+
+        return uiTabs
+    }
+
+    /// Selects the specified tab in this Destination's `UITabBarController`. When the tab controller is configured using `UITab` objects (iOS 18+), `selectedTab` is used, otherwise `selectedIndex` is used. This is used internally by Destinations.
+    /// - Parameter type: The tab type to select.
+    internal func selectTab(type: TabType) {
+        guard let tabController = currentController() as? UITabBarController else { return }
+
+        if #available(iOS 18.0, *), !tabController.tabs.isEmpty {
+            if let controller = rootDestination(for: type)?.currentController(), let uiTab = tabController.tabs.first(where: { $0.viewController === controller }) {
+                tabController.selectedTab = uiTab
+            }
+        } else if let tabIndex = tabIndex(for: type) {
+            tabController.selectedIndex = tabIndex
+        }
     }
     
     /// Registers this object for feedback with an associated NavigatingControllerDestinationable class. This is used internally by Destinations to make sure that this object updates properly when there are changes in the UINavigationController.

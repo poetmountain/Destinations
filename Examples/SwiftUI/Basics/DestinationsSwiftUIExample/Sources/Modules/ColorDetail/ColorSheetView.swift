@@ -23,11 +23,8 @@ struct ColorSheetView: View {
     }
     
     var body: some View {
-        GeometryReader { metrics in
-            let rect = CGRect(origin: .zero, size: metrics.size)
-            
+
             VStack {
-                
                 HStack(alignment: .top) {
                     Spacer()
                     VStack(alignment: .trailing) {
@@ -41,11 +38,10 @@ struct ColorSheetView: View {
                     }
                 }
                 .safeAreaPadding(EdgeInsets(top: 20, leading: 10, bottom: 6, trailing: 20))
-                .frame(width: rect.width)
                 .frame(maxHeight: 50)
                 .containerRelativeFrame(.horizontal, alignment: .trailing)
 
-                Spacer(minLength: 50)
+                Spacer(minLength: 100)
                 
                 Circle()
                     .fill(Color(colorModel?.color ?? .black))
@@ -53,8 +49,7 @@ struct ColorSheetView: View {
                 if let name = colorModel?.name {
                     Text(name)
                 }
-                Spacer()
+                Spacer(minLength: 100)
             }
         }
-    }
 }

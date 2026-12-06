@@ -33,16 +33,18 @@ final class ColorsListProvider: ControllerDestinationProviding, AppDestinationTy
 
         let destination = Destination(destinationType: .colorsList, destinationConfigurations: destinationPresentations, navigationConfigurations: navigationPresentations, parentDestination: configuration.parentDestinationID)
 
-        let state = ColorsListState(destination: destination)
+        // the shades of the group selected in the primary column
+        var colorGroup: ColorGroupViewModel?
+        if let contentType = configuration.contentType, case let .colorGroup(model) = contentType {
+            colorGroup = model
+        }
+
+        let state = ColorsListState(destination: destination, colorGroup: colorGroup)
 
         let controller = ColorsViewController(destination: destination, state: state)
         destination.assignAssociatedController(controller: controller)
 
-
-        let datasource = ColorsDatasource()
-        destination.assignInteractor(datasource, to: .colors)
-
-         return destination
+        return destination
 
     }
 

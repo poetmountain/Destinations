@@ -23,9 +23,9 @@ import Foundation
     /// - Returns: The Result of the Interactor request.
     func asyncRequest<Destination: InteractorResultHandling>(destination: Destination, actionType: Request.ActionType, content: ContentType?) async -> Result<Request.ResultData, any Error> where Destination.InteractorType == InteractorType
     
-    /// Bridges a caller's type-erased `InteractorRequestActionTypeable` into this assistant's concrete `Request.ActionType`, calls the typed `asyncRequest(destination:actionType:content:)`, and converts the result into `ContentType`.
+    /// Converts a caller's type-erased `InteractorRequestActionTypeable` into this assistant's concrete `Request.ActionType`, calls the typed `asyncRequest(destination:actionType:content:)`, and converts the result into `ContentType`.
     ///
-    /// If the Interactor's `Request.ResultData` type differs from `ContentType`, supply a `resultTransformer` to bridge between the two. When no transformer is supplied, this falls back to a direct cast, which succeeds for the common case where the two types are the same.
+    /// If the Interactor's `Request.ResultData` type differs from `ContentType`, supply a `resultTransformer` to convert between the two. When no transformer is supplied this falls back to a direct cast, which succeeds for the common case where the two types are the same.
     ///
     /// This is the shared primitive used by both ``asyncRequestForAction(destination:actionType:content:resultTransformer:)`` (used by `Action`/sequence steps, which get their transformer from an `ActionConfiguration`) and `Destinationable.performAction(for:content:)` (which looks its transformer up by event type). Any caller that only has an erased `actionType` rather than this assistant's concrete `Request.ActionType` should use this method instead of calling `asyncRequest` directly.
     /// - Parameters:
@@ -44,10 +44,19 @@ import Foundation
     ///   - resultTransformer: An optional, type-erased transformer that converts the Interactor's raw result into `ContentType`.
     /// - Returns: The Result of the Interactor request.
     func asyncRequestForAction<Destination: InteractorResultHandling>(destination: Destination, actionType: any InteractorRequestActionTypeable, content: ContentType?, resultTransformer: ContentTransformerWrapper<ContentType>?) async -> Result<ContentType, any Error> where Destination.InteractorType == InteractorType
+
+    /// An optional transformer that converts the Interactor's `Request.ResultData` into `ContentType`. This transformer is only needed when the two request and result content types differ.
+    ///
+    /// The default implementation of ``resolveAsyncRequest(destination:actionType:content:resultTransformer:)`` applies it, unless the caller passes its own `resultTransformer`, such as an action sequence step's ``ActionConfiguration/resultTransformer``, which takes precedence. The default value is `nil`.
+    ///
+    /// A custom assistant whose Interactor returns a different result type can supply this property instead of overriding ``resolveAsyncRequest(destination:actionType:content:resultTransformer:)``.
+    var resultTransformer: (any ContentTransformable<Request.ResultData, ContentType>)? { get }
 }
 
 public extension AsyncInteractorAssisting {
     var requestMethod: InteractorRequestMethod { .async }
+
+    var resultTransformer: (any ContentTransformable<Request.ResultData, ContentType>)? { nil }
 
     func handleRequest<Destination: Destinationable>(destination: Destination, actionType: Request.ActionType, content: ContentType?) where Destination.InteractorType == InteractorType {}
 
@@ -83,11 +92,14 @@ public extension AsyncInteractorAssisting {
 
         let result = await asyncRequest(destination: destination, actionType: actionType, content: content)
 
+        // a transformer passed in by the caller takes precedence over the assistant's own `resultTransformer` property
+        let transformerToUse = resultTransformer ?? self.resultTransformer.map { ContentTransformerWrapper($0) }
+
         switch result {
             case .success(let rawResult):
-                if let resultTransformer {
+                if let transformerToUse {
                     do {
-                        return .success(try resultTransformer.transform(result: rawResult))
+                        return .success(try transformerToUse.transform(result: rawResult))
                     } catch {
                         return .failure(error)
                     }

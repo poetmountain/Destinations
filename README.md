@@ -78,20 +78,25 @@ final class NotesState: StateModeling {
     func prepareForAppearance(isVisible: Bool) {
         if isVisible {
             Task { [weak destination] in
-                let result = await destination?.performAction(for: .retrieveNotes)
-                    
-                switch result {
-                    case .success(let response):
-                        switch response as? NotesRequest.ResultData {
-                            case .notes(models: let notes):
-                                self.items = notes
-                            default: break
-                        }
-                    case .failure(let error):
-                        ...
+                let result = await destination?.performAction(for: .retrieveNotes)
+                    
+                switch result {
+                    case .success(.notes(models: let notes)):
+                        self.items = notes
+                    case .success:
+                        break
+                    case .failure(let error):
+                        ...
+                    case .none:
+                        // the Destination was removed before the request completed
+                        break
                 }
-            }
+            }
         }
+    }
+
+    func handleEvent(_ type: EventType, content: ContentType?) {
+        ...
     }
 
 }
@@ -102,13 +107,13 @@ If you instead define a custom protocol that your state model conforms to, you s
 Here's an example of a protocol layer for our Notes state model:
 ```swift
 @MainActor protocol NotesStateModeling: StateModeling, AnyObject, Identifiable where Destination == NotesView.Destination {
-    typealias EventType = NotesView.EventType
-    typealias InteractorType = Destination.InteractorType
-    typealias ContentType = Destination.ContentType
+    typealias EventType = NotesView.EventType
+    typealias InteractorType = Destination.InteractorType
+    typealias ContentType = Destination.ContentType
 
-    var id: UUID { get }
-    var items: [Note] { get set }
-    var selectedItem: Note.ID? { get set }
+    var id: UUID { get }
+    var items: [Note] { get set }
+    var selectedItem: Note.ID? { get set }
 }
 ```
 
@@ -129,7 +134,8 @@ actor NotesDatasource: AsyncInteractable {
         switch request.action {
             case .retrieve:
                 return await retrieveNotes(request: request)
-            default: break
+            default:
+                return .failure(DestinationsError.unsupportedInteractorActionType(message: "\(request.action)"))
         }
     }
 }
@@ -139,7 +145,7 @@ Now that we have a datasource and a way to make requests of it, we need to enabl
 
 All interactor actions should go into the `interactorsData` dictionary parameter of the Provider which creates the Destination that should call it. Here we've assigned the Notes retrieval action to a new event type `retrieveNotes`.
 ```swift
-let notesAction = InteractorConfiguration<NotesDestination.InteractorType, NotesDatasource>(interactorType: .notes, actionType: .retrieve, assistantType: .basic)
+let notesAction = InteractorConfiguration<NotesView.Destination.InteractorType, NotesDatasource>(interactorType: .notes, actionType: .retrieve, assistantType: .basicAsync)
 let notesProvider = NotesProvider(presentationsData: [.displayNote: notePresentation], interactorsData: [.retrieveNotes: notesAction])
 ```
 
@@ -152,7 +158,7 @@ If that sounds appealing, check out the **[user guide](Guides/UserGuide.md)** an
 
 ### Requirements
 
-* Xcode 16.0+
+* Xcode 16.0+ (for Xcode 27, 27.1 or later is required)
 * iOS 17+
 * Swift 6.0 or above.
 
@@ -163,8 +169,10 @@ If that sounds appealing, check out the **[user guide](Guides/UserGuide.md)** an
 
 ### Installation
 
-You can add Destinations to an Xcode project by adding it as a Swift package dependency.
+You can add Destinations to an Xcode project by adding it as a Swift package dependency. In a `Package.swift` manifest, add the package and the product to your target's dependencies:
 ```swift
+.package(url: "https://github.com/poetmountain/Destinations.git", from: "3.3.0")
+
 .product(name: "Destinations", package: "Destinations")
 ```
 

@@ -12,7 +12,9 @@ Isolated work (API requests, datasources, background tasks) and the assistants t
 - Bind each action to an Event with `InteractorConfiguration` in the Provider's `interactorsData`.
 - Call it from the state model with `await destination.performAction(for:content:)` and handle the returned `Result` inline.
 - Default assistant: `.basicAsync` or `.transformer(request:result:)`. Use the transformer type when request and result content types differ from Destination's content type; `.custom` only for custom logic such as ongoing streams.
+- A `.custom` assistant whose Interactor returns its own result type declares a `resultTransformer` property (a `ContentTransformable` from `Request.ResultData` to the content type) instead of overriding `resolveAsyncRequest`.
 - Transformers should simply convert from one type to another, avoid complex logic so they can be reused.
+- Request and result transformers *convert* an Interactor's own types to and from the Destination's content type. They're different from an action sequence's input and path transformers, which *transform* one content value into another between steps (see `references/action-sequences.md`).
 - Request initial content in the state model's `prepareForAppearance(isVisible:)`. Use `configureInteractor(_:type:)` only for setup the Interactor itself needs, e.g. starting a camera capture session. Cancel in-flight work in `cleanupResources()`.
 
 ## Example: request type and async Interactor
@@ -144,6 +146,6 @@ struct CounterInteractorAssistant: AsyncInteractorAssisting, DestinationTypes {
 ## Pitfalls
 
 - `handleInteractorResult`/`handleAsyncInteractorResult` for one-shot requests instead of awaiting `performAction`.
-- A `.custom` assistant just to bridge content types.
+- A `.custom` assistant just to transform content types.
 - Calling an Interactor from a View.
 - Forgetting `[weak destination]` in `Task` closures.

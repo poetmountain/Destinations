@@ -14,13 +14,23 @@ import SwiftUI
 public final class DestinationNavigator: DestinationPathNavigating {
     
     /// An array of `UUID` identifiers representing Destinations in the associated navigation path.
-    public var navigationPath: [UUID] = []
+    public var navigationPath: [UUID] = [] {
+        didSet {
+            navigationPathDidChange(from: oldValue)
+        }
+    }
     
     /// The identifier of the current destination presentation.
     public var currentPresentationID: UUID?
     
     /// The identifier of the Destination associated with this navigator.
     public var navigatorDestinationID: UUID?
+    
+    /// Determines whether the path is currently being updated by Destinations.
+    @ObservationIgnored public var isUpdatingPathInternally: Bool = false
+    
+    /// An object which handles elements being removed from the path by the `NavigationStack` itself, such as from the system back button or the edge swipe gesture.
+    @ObservationIgnored public weak var removalHandler: (any NavigationPathRemovalHandling)?
     
     /// The initializer.
     /// - Parameter navigationPath: An array of `UUID` identifiers representing Destinations in the associated navigation path.
@@ -36,7 +46,9 @@ public final class DestinationNavigator: DestinationPathNavigating {
         var transaction = Transaction()
         transaction.disablesAnimations = !shouldAnimate
         withTransaction(transaction) {
-            self.navigationPath.append(item)
+            updatePathInternally {
+                self.navigationPath.append(item)
+            }
         }
     }
 }

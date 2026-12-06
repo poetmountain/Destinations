@@ -411,4 +411,98 @@ import Destinations
             XCTFail("Expected destination to be .home, got \(type(of: appFlow.currentDestination))")
         }
     }
+    
+    // MARK: - NavigationStack-initiated removals
+    
+    /// Builds a flow with a colors list `NavigationStack` and the supplied number of color detail Destinations pushed onto it.
+    private func buildNavigationStackFlow(detailCount: Int) -> (flow: ViewFlow<DestinationType, AppTabType, ContentType>, navDestination: any NavigatingViewDestinationable<DestinationType, ContentType, TabType>, navigator: any DestinationPathNavigating)? {
+        let startingDestination = PresentationConfiguration(destinationType: .colorsList, presentationType: .replaceCurrent, assistantType: .basic)
+        
+        let appFlow = TestHelpers.buildAppFlow(startingDestination: startingDestination)
+        appFlow.start()
+        
+        let path: [PresentationConfiguration] = (0..<detailCount).map { _ in
+            PresentationConfiguration(destinationType: .colorDetail, presentationType: .navigationStack(type: .present), contentType: .color(model: ColorViewModel(color: .purple, name: "purple")), assistantType: .basic)
+        }
+        appFlow.presentDestinationPath(path: path)
+        
+        guard let navDestination = appFlow.rootDestination as? any NavigatingViewDestinationable<DestinationType, ContentType, TabType>, let navigator = navDestination.navigator() else { return nil }
+        
+        return (appFlow, navDestination, navigator)
+    }
+    
+    func test_navigationStack_removal_of_top_destination() throws {
+        let (appFlow, navDestination, navigator) = try XCTUnwrap(buildNavigationStackFlow(detailCount: 2))
+        let remainingID = navigator.navigationPath[0]
+        let removedID = navigator.navigationPath[1]
+        
+        // simulates the NavigationStack writing to its path binding, such as from the edge swipe gesture
+        navigator.navigationPath.removeLast()
+        
+        XCTAssertEqual(appFlow.currentDestination?.id, remainingID)
+        XCTAssertFalse(appFlow.activeDestinations.contains(where: { $0.id == removedID }), "Expected removed Destination to be removed from the Flow")
+        XCTAssertEqual(navDestination.childDestinations().map { $0.id }, [remainingID])
+        XCTAssertEqual(navigator.navigationPath, [remainingID])
+        XCTAssertFalse(try XCTUnwrap(appFlow.currentDestination).isSystemNavigating())
+    }
+    
+    func test_navigationStack_removal_of_multiple_destinations() throws {
+        let (appFlow, navDestination, navigator) = try XCTUnwrap(buildNavigationStackFlow(detailCount: 3))
+        let remainingID = navigator.navigationPath[0]
+        let removedIDs = Array(navigator.navigationPath.dropFirst())
+        
+        // simulates choosing an earlier Destination from the back button menu
+        navigator.navigationPath = [remainingID]
+        
+        XCTAssertEqual(appFlow.currentDestination?.id, remainingID)
+        XCTAssertFalse(appFlow.activeDestinations.contains(where: { removedIDs.contains($0.id) }), "Expected all removed Destinations to be removed from the Flow, found \(appFlow.activeDestinations.map { $0.type })")
+        XCTAssertEqual(navDestination.childDestinations().map { $0.id }, [remainingID])
+    }
+    
+    func test_navigationStack_removal_to_root() throws {
+        let (appFlow, navDestination, navigator) = try XCTUnwrap(buildNavigationStackFlow(detailCount: 2))
+        
+        navigator.navigationPath = []
+        
+        XCTAssertEqual(appFlow.currentDestination?.id, navDestination.id)
+        XCTAssertEqual(appFlow.activeDestinations.map { $0.id }, [navDestination.id])
+        XCTAssertEqual(navDestination.childDestinations().count, 0)
+    }
+    
+    func test_navigationStack_removal_does_not_retain_navigator_or_destinations() async throws {
+        weak var weakFlow: ViewFlow<DestinationType, AppTabType, ContentType>?
+        weak var weakNavigator: (any DestinationPathNavigating)?
+        weak var weakNavDestination: (any NavigatingViewDestinationable<DestinationType, ContentType, TabType>)?
+        weak var weakRemovedDestination: (any Destinationable<DestinationType, ContentType, TabType>)?
+        weak var weakRemainingDestination: (any Destinationable<DestinationType, ContentType, TabType>)?
+        
+        try autoreleasepool {
+            let (appFlow, navDestination, navigator) = try XCTUnwrap(buildNavigationStackFlow(detailCount: 2))
+            weakFlow = appFlow
+            weakNavigator = navigator
+            weakNavDestination = navDestination
+            weakRemainingDestination = navDestination.childForIdentifier(destinationIdentifier: navigator.navigationPath[0])
+            weakRemovedDestination = navDestination.childForIdentifier(destinationIdentifier: navigator.navigationPath[1])
+            
+            // run the NavigationStack removal closure so its captures are exercised
+            navigator.navigationPath.removeLast()
+            
+            XCTAssertNotNil(weakRemainingDestination)
+            XCTAssertEqual(navigator.navigationPath.count, 1)
+            
+            // Destinations and their Views retain each other until the Flow removes them, so tear down the stack the way an app would
+            appFlow.removeDestination(destinationID: navDestination.id)
+        }
+        
+        XCTAssertNil(weakFlow, "Expected the Flow to be deallocated")
+        // the colors list's async interactor request holds its Destination until the request's Task finishes
+        for _ in 0..<20 where weakNavDestination != nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        
+        XCTAssertNil(weakNavigator, "Expected the navigator to be deallocated")
+        XCTAssertNil(weakNavDestination, "Expected the NavigationStack Destination to be deallocated")
+        XCTAssertNil(weakRemovedDestination, "Expected the removed Destination to be deallocated")
+        XCTAssertNil(weakRemainingDestination, "Expected the remaining Destination to be deallocated")
+    }
 }

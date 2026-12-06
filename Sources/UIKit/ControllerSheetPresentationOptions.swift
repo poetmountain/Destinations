@@ -12,6 +12,9 @@ import UIKit
 /// A closure used for configuring a `UISheetPresentationController` before the sheet is presented.
 public typealias SheetPresentationControllerConfigurationClosure = (_ presentationController: UISheetPresentationController) -> Void
 
+/// A closure used for configuring a `UIPopoverPresentationController` before a popover is presented. The `presentingController` is the view controller which presents the popover, which can be used to find the popover's anchor.
+public typealias PopoverPresentationControllerConfigurationClosure = (_ presentationController: UIPopoverPresentationController, _ presentingController: UIViewController) -> Void
+
 /// A model providing configuration options for UIKit sheet presentations.
 public struct ControllerSheetPresentationOptions {
     
@@ -29,8 +32,13 @@ public struct ControllerSheetPresentationOptions {
     /// Used to determine whether the sheet controller should be animated when being presented.
     public var isAnimated: Bool = true
     
-    /// A closure used for configuring a `UISheetPresentationController` before the sheet is presented.
+    /// A closure used for configuring a `UISheetPresentationController` before the sheet is presented. Note that this closure is only called when the presentation style utilizes a `UISheetPresentationController`, and not for styles like `.fullScreen` or `.custom`.
     public var configurationClosure: SheetPresentationControllerConfigurationClosure?
+
+    /// A closure used for configuring a `UIPopoverPresentationController` before a popover is presented. This closure is only called when the `presentationStyle` is `.popover`. Use it to set the popover's anchor with its `sourceView`, `sourceItem`, or `barButtonItem` properties. The closure's `presentingController` parameter can be used to find the anchor view. To configure the sheet that a popover adapts to in compact size classes, use the presentation controller's `adaptiveSheetPresentationController` property. Unless a `backgroundColor` is set here, the popover's background color is set to the background color of the presented controller's view, so that the popover's arrow matches its content.
+    ///
+    /// - Important: UIKit requires a popover to have an anchor. If none is set, the popover is centered over the presenting controller's view without an arrow, and a warning is logged.
+    public var popoverConfigurationClosure: PopoverPresentationControllerConfigurationClosure?
     
     /// The initializer.
     /// - Parameters:
@@ -39,7 +47,8 @@ public struct ControllerSheetPresentationOptions {
     ///   - transitionDelegate: Provides a `UIViewControllerTransitioningDelegate` object to be used for custom presentation transitions.
     ///   - isAnimated: Determines whether the sheet controller should be animated when being presented.
     ///   - configurationClosure: A closure used for configuring a `UISheetPresentationController` before the sheet is presented.
-    public init(presentationStyle: UIModalPresentationStyle? = nil, transitionStyle: UIModalTransitionStyle? = nil, transitionDelegate: UIViewControllerTransitioningDelegate? = nil, isAnimated: Bool? = nil, configurationClosure: SheetPresentationControllerConfigurationClosure? = nil) {
+    ///   - popoverConfigurationClosure: A closure used for configuring a `UIPopoverPresentationController` before a popover is presented, when the `presentationStyle` is `.popover`.
+    public init(presentationStyle: UIModalPresentationStyle? = nil, transitionStyle: UIModalTransitionStyle? = nil, transitionDelegate: UIViewControllerTransitioningDelegate? = nil, isAnimated: Bool? = nil, configurationClosure: SheetPresentationControllerConfigurationClosure? = nil, popoverConfigurationClosure: PopoverPresentationControllerConfigurationClosure? = nil) {
         self.presentationStyle = presentationStyle
         self.transitionStyle = transitionStyle
         self.transitionDelegate = transitionDelegate
@@ -47,5 +56,6 @@ public struct ControllerSheetPresentationOptions {
             self.isAnimated = isAnimated
         }
         self.configurationClosure = configurationClosure
+        self.popoverConfigurationClosure = popoverConfigurationClosure
     }
 }

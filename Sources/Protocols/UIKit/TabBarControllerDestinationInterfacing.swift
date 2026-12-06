@@ -22,6 +22,18 @@ import UIKit
     ///   - tab: The tab to customize.
     ///   - navigationController: The navigation controller whose `tabItem` property should be customized.
     func customizeTabItem(for tab: TabType, controller: UIViewController)
+
+    /// Returns a `UITab` representing the specified tab, which opts this `UITabBarController` into the `UITab`-based tabs introduced in iOS 18. Using `UITab` objects enables the tab bar to display as a sidebar, such as on iPad or the inner display of iPhone Duo, when the controller's `mode` is set to `.tabSidebar`.
+    ///
+    /// The default implementation returns `nil`, which uses the `viewControllers`-based tabs supported by all OS versions. When this method returns `UITab` objects, ``customizeTabItem(for:controller:)`` isn't called, and each tab's title, image, and badge are set on the `UITab` rather than on the controller's `tabBarItem`.
+    ///
+    /// - Important: The returned tab's `viewControllerProvider` must return the supplied `controller`, and each tab's `identifier` must be unique.
+    /// - Parameters:
+    ///   - tab: The tab type to build a `UITab` for.
+    ///   - controller: The controller to display in the tab.
+    /// - Returns: A `UITab` for the tab, or `nil` to use `viewControllers`-based tabs.
+    @available(iOS 18.0, *)
+    func customizeTab(for tab: TabType, controller: UIViewController) -> UITab?
     
     /// Returns the `tabIndex` for the requested tab type.
     /// - Parameter tab: The tab type.
@@ -41,6 +53,13 @@ import UIKit
 }
 
 public extension TabBarControllerDestinationInterfacing {
+
+    func customizeTabItem(for tab: TabType, controller: UIViewController) {}
+    
+    @available(iOS 18.0, *)
+    func customizeTab(for tab: TabType, controller: UIViewController) -> UITab? {
+        return nil
+    }
     func tabIndex(for tab: TabType) -> Int? {
         return destination().tabIndex(for: tab)
     }

@@ -7,9 +7,10 @@
 //  Licensed under MIT License. See LICENSE file in this repository.
 
 import XCTest
+import SwiftUI
 
 @testable import DestinationsSwiftUI
-import Destinations
+@testable import Destinations
 
 @MainActor final class FlowableTests: XCTestCase, DestinationTypes {
 
@@ -210,6 +211,32 @@ import Destinations
     
     
     
+    func test_navigation_back_completion_runs_only_once() throws {
+        let startingDestination = PresentationConfiguration(destinationType: .colorsList, presentationType: .replaceCurrent, assistantType: .basic)
+        let appFlow = TestHelpers.buildAppFlow(startingDestination: startingDestination)
+        appFlow.start()
+        let colorsList = try XCTUnwrap(appFlow.currentDestination)
+
+        appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .navigationStack(type: .present), contentType: .color(model: ColorViewModel(color: .purple, name: "purple")), assistantType: .basic))
+        let detail = try XCTUnwrap(appFlow.currentDestination)
+        XCTAssertEqual(detail.type, .colorDetail)
+
+        // a back navigation from the detail to the colors list
+        let backPresentation = PresentationConfiguration(presentationType: .navigationStack(type: .goBack), actionTargetID: colorsList.id, assistantType: .basic, currentDestinationID: detail.id)
+        let completion = try XCTUnwrap(appFlow.defaultNavigationBackCompletionClosure(configuration: backPresentation))
+
+        completion(true)
+        XCTAssertEqual(appFlow.currentDestination?.id, colorsList.id)
+        XCTAssertNil(appFlow.destination(for: detail.id), "Expected the detail to be removed from the Flow")
+
+        appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .navigationStack(type: .present), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
+        let newDetail = try XCTUnwrap(appFlow.currentDestination)
+
+        // the completion also runs when the detail's view disappears, which shouldn't repeat the back navigation
+        completion(true)
+        XCTAssertEqual(appFlow.currentDestination?.id, newDetail.id, "Expected a repeated completion not to change the current Destination")
+    }
+
     func test_removeDestination() {
         let startingType: RouteDestinationType = .colorsList
         let startingDestination = PresentationConfiguration(destinationType: startingType, presentationType: .replaceCurrent, assistantType: .basic)
@@ -272,6 +299,76 @@ import Destinations
             
     }
     
+    func test_splitview_column_disappearance_updates_current_destination() {
+        let startingDestination = PresentationConfiguration(destinationType: .splitView, presentationType: .replaceCurrent, assistantType: .basic)
+        let appFlow = TestHelpers.buildAppFlow(startingDestination: startingDestination, splitViewContent: [.sidebar: .colorsList, .detail: .colorDetail])
+        appFlow.start()
+
+        guard let splitViewDestination = appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any NavigationSplitViewDestinationable<DestinationType, ContentType, TabType> else {
+            XCTFail("Expected a split view Destination")
+            return
+        }
+
+        appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .splitView(column: SplitViewColumn(swiftUI: .detail)), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorDetail)
+
+        // the sidebar disappears when the detail column is shown, which isn't going back, so the current Destination stays in the detail column
+        splitViewDestination.currentSidebar.disappearanceClosure?()
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorDetail)
+
+        // going back from the detail column, as with the system back button
+        splitViewDestination.updatePreferredCompactColumn(column: .sidebar)
+        splitViewDestination.currentDetail.disappearanceClosure?()
+
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorsList)
+        XCTAssertEqual(splitViewDestination.currentChildDestination()?.type, .colorsList)
+    }
+
+    func test_splitview_compact_column_change_updates_current_destination_for_single_view_column() {
+        let startingDestination = PresentationConfiguration(destinationType: .splitView, presentationType: .replaceCurrent, assistantType: .basic)
+        let appFlow = TestHelpers.buildAppFlow(startingDestination: startingDestination, splitViewContent: [.sidebar: .colorsList, .detail: .colorDetail])
+        appFlow.start()
+
+        guard let splitViewDestination = appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any NavigationSplitViewDestinationable<DestinationType, ContentType, TabType> else {
+            XCTFail("Expected a split view Destination")
+            return
+        }
+
+        appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .splitView(column: SplitViewColumn(swiftUI: .detail)), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorDetail)
+
+        // SwiftUI setting a later column, such as when it shows a column itself, doesn't change the current Destination
+        splitViewDestination.preferredCompactColumn.wrappedValue = .detail
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorDetail)
+
+        // SwiftUI sets an earlier column when the user goes back from the detail column, which isn't a NavigationStack
+        splitViewDestination.preferredCompactColumn.wrappedValue = .sidebar
+        XCTAssertEqual(appFlow.currentDestination?.type, .colorsList)
+    }
+
+    func test_splitview_compact_column_change_is_ignored_for_navigation_stack_column() {
+        let startingDestination = PresentationConfiguration(destinationType: .splitView, presentationType: .replaceCurrent, assistantType: .basic)
+        let appFlow = TestHelpers.buildAppFlow(startingDestination: startingDestination, splitViewContent: [.sidebar: .colorDetail, .detail: .colorsList])
+        appFlow.start()
+
+        guard let splitViewDestination = appFlow.activeDestinations.first(where: { $0.type == .splitView }) as? any NavigationSplitViewDestinationable<DestinationType, ContentType, TabType> else {
+            XCTFail("Expected a split view Destination")
+            return
+        }
+
+        // the detail column's root is a NavigationStack, so this is pushed onto it
+        appFlow.presentDestination(configuration: PresentationConfiguration(destinationType: .colorDetail, presentationType: .splitView(column: SplitViewColumn(swiftUI: .detail)), contentType: .color(model: ColorViewModel(color: .green, name: "green")), assistantType: .basic))
+        guard let currentID = appFlow.currentDestination?.id else {
+            XCTFail("Expected a current Destination")
+            return
+        }
+        XCTAssertEqual(splitViewDestination.column(containing: currentID), .detail)
+
+        // SwiftUI can set an earlier column while the user is still going back within a column's NavigationStack, so it doesn't change the current Destination
+        splitViewDestination.preferredCompactColumn.wrappedValue = .sidebar
+        XCTAssertEqual(appFlow.currentDestination?.id, currentID)
+    }
+
     func test_replaceDestination_in_navigation_stack() {
         
         let startingType: RouteDestinationType = .colorsList

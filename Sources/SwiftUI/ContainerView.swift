@@ -17,6 +17,9 @@ import SwiftUI
     
     /// The SwiftUI `View` to contain.
     @ViewBuilder public let content: Content
+
+    /// A closure which is called when this container disappears from a collapsed split view column. This is used internally by Destinations.
+    internal var disappearanceClosure: (@MainActor () -> Void)?
     
     /// An initializer that takes a closure that contains a `View`.
     /// - Parameter content: The SwiftUI `View` to contain.
@@ -29,6 +32,7 @@ import SwiftUI
     public init(view: Content) {
         self.content = view
     }
+
     
     public var body: some View {
         content

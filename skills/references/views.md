@@ -103,9 +103,6 @@ struct ColorsListView: NavigatingDestinationInterfacing, DestinationTypes {
         destinationView(for: child)
             .id(child.id.uuidString)
             .onDestinationDisappear(destination: child, navigationDestination: destination())
-            .goBackButton {
-                backToPreviousDestination(currentDestination: child)
-            }
     }
 }
 ```
@@ -130,15 +127,37 @@ struct AppTabView: TabBarViewDestinationInterfacing, DestinationTypes {
 
     var body: some View {
         TabView(selection: $destinationState.destination.selectedTab) {
-            ForEach($destinationState.destination.activeTabs, id: \.self) { tab in
-                if let tabDestination = destination().rootDestination(for: tab.wrappedValue.type),
+            ForEach(destinationState.destination.activeTabs, id: \.self) { tab in
+                if let tabDestination = destination().rootDestination(for: tab.type),
                    let view = tabDestination.currentView() {
                     AnyView(view)
                         .id(tabDestination.id)
-                        .tag(tab.wrappedValue.type.tabName)
-                        .tabItem { Label(tab.wrappedValue.type.tabName, systemImage: tab.wrappedValue.type.imageName) }
+                        // tag with the TabModel, so it matches the selectedTab binding
+                        .tag(tab)
+                        .tabItem { Label(tab.type.tabName, systemImage: tab.type.imageName) }
                 }
             }
+        }
+    }
+}
+```
+
+## Example: NavigationSplitView View
+
+Pass the Destination's `columnVisibility` and `preferredCompactColumn` bindings to `NavigationSplitView`, and show each column through a `BindableContainerView`. Destinations uses both to stay in sync when a collapsed split view (iPhone, iPhone Duo's outer display) navigates between columns.
+
+```swift
+struct AppSplitView: NavigationSplitViewDestinationInterfacing, DestinationTypes {
+    // Events, typealiases, @State destinationState, init...
+    typealias Destination = NavigationSplitViewDestination<Self, EventType, DestinationType, ContentType, TabType, InteractorType>
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility, preferredCompactColumn: destinationState.destination.preferredCompactColumn) {
+            BindableContainerView(content: $destinationState.destination.currentSidebar)
+        } content: {
+            BindableContainerView(content: $destinationState.destination.currentContent)
+        } detail: {
+            BindableContainerView(content: $destinationState.destination.currentDetail)
         }
     }
 }
@@ -154,7 +173,7 @@ struct AppTabView: TabBarViewDestinationInterfacing, DestinationTypes {
 ## View modifiers
 
 - `.onDestinationDisappear(destination:navigationDestination:action:)` — on every View pushed in a `NavigationStack`.
-- `.goBackButton(buttonImage:useGlassBackground:selectionAction:)` — custom back button; call `backToPreviousDestination(currentDestination:)`.
+- `.goBackButton(buttonImage:useGlassBackground:selectionAction:)` — optional custom image back button; call `backToPreviousDestination(currentDestination:)` in the closure. Can be used to trigger custom back actions. Not needed for standard back navigation: Destinations tracks the system back button, swipe gestures, and back button menu automatically. Hides the system back button, which also disables swipe-back and the back button menu.
 - `.destinationSheet(presentation: stateModel.sheetPresentation)` — on a View whose state model conforms to `SheetPresenting`.
 
 ## Pitfalls
@@ -164,5 +183,6 @@ struct AppTabView: TabBarViewDestinationInterfacing, DestinationTypes {
 - Capturing `stateModel` strongly in a `Button` or other View closure (outside `List`/`ForEach` rows).
 - `onAppear`/`onDisappear` for setup/teardown; use the state model's lifecycle hooks.
 - Pushed Views missing `.onDestinationDisappear`, which leaves stale Destinations in the Flow.
+- `NavigationSplitView` column visibility kept in View `@State`, or columns shown without `BindableContainerView`; use the Destination's bindings so collapsed navigation stays in sync.
 - Boolean `@State` flags for sheets or navigation instead of Events bound to presentations.
 - Associated values on Event cases instead of `content:`.

@@ -16,7 +16,7 @@ Where a Destination's view state, business logic, and event handling live. Narra
 
 ```swift
 @Observable
-final class ColorsListState: StateModeling {
+final class ColorsListState: ColorsListStateModeling {
     typealias Destination = ColorsListView.Destination
     typealias EventType = ColorsListView.EventType
     typealias InteractorType = Destination.InteractorType
@@ -26,6 +26,10 @@ final class ColorsListState: StateModeling {
 
     var items: [ColorViewModel] = []
     var selectedItem: ColorViewModel.ID?
+
+    init(destination: Destination? = nil) {
+        self.destination = destination
+    }
 
     func handleEvent(_ type: EventType, content: ContentType? = nil) {
         switch type {

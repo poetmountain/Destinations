@@ -136,6 +136,7 @@ final class ColorsViewController: UIViewController, UICollectionViewDelegate, Co
     init(destination: Destination, state: (any ColorsListStateModeling)) {
         self.destinationState = ColorsListInterfaceState(destination: destination, state: state)
         super.init(nibName: nil, bundle: nil)
+        self.title = "Colors"
     }
     
     required init?(coder: NSCoder) {
@@ -177,8 +178,8 @@ final class ColorsViewController: UIViewController, UICollectionViewDelegate, Co
         
         NSLayoutConstraint.activate([
             button.topAnchor.constraint(equalTo: collectionView.bottomAnchor),
-            button.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            button.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            button.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10),
+            button.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10),
             button.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor, constant: -5)
         ])
         

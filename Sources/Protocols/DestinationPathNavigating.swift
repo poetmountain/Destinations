@@ -21,6 +21,14 @@ import Foundation
     /// The identifier of the Destination associated with this navigator.
     var navigatorDestinationID: UUID? { get set }
     
+    /// Determines whether the path is currently being updated by Destinations. This is used to tell Destinations' own path updates apart from removals made by the system navigation stack, such as from the system back button or the edge swipe gesture.
+    var isUpdatingPathInternally: Bool { get set }
+    
+    /// An object which handles elements being removed from the path by the system navigation stack itself, such as from the system back button or the edge swipe gesture.
+    ///
+    /// > Important: Conforming types should hold this reference weakly to avoid a retain cycle.
+    var removalHandler: (any NavigationPathRemovalHandling)? { get set }
+    
     /// Adds a Destination to the path.
     /// - Parameter item: A Destination identifier to be added to the path.
     /// - Parameter shouldAnimate: Determines whether this path element should be animated when presented.
@@ -50,13 +58,18 @@ import Foundation
     
     /// Removes all path elements from the navigation path.
     func removeAll()
+    
+    /// Handles a change to the navigation path, notifying ``removalHandler`` if the system navigation stack removed elements on its own. Conforming types should call this whenever ``navigationPath`` changes.
+    /// - Parameter oldPath: The navigation path before the change.
+    func navigationPathDidChange(from oldPath: [UUID])
 }
 
 public extension DestinationPathNavigating {
     
     func addPathElement(item: UUID, shouldAnimate: Bool = true) {
-        navigationPath.append(item)
-
+        updatePathInternally {
+            navigationPath.append(item)
+        }
     }
     
     func currentPathElement() -> UUID? {
@@ -66,7 +79,9 @@ public extension DestinationPathNavigating {
     func backToPreviousPathElement(previousPresentationID: UUID? = nil) {
         guard navigationPath.count > 0 else { return }
         currentPresentationID = previousPresentationID ?? previousPathElement()
-        navigationPath.removeLast()
+        updatePathInternally {
+            navigationPath.removeLast()
+        }
     }
     
     func backToElement(identifier: UUID) -> [UUID] {
@@ -75,7 +90,9 @@ public extension DestinationPathNavigating {
         if let targetIndex = index(of: identifier) {
             let numToRemove = (navigationPath.count-1) - targetIndex
             let removedElements = navigationPath.suffix(numToRemove)
-            navigationPath = Array(navigationPath[0...targetIndex])
+            updatePathInternally {
+                navigationPath = Array(navigationPath[0...targetIndex])
+            }
             return Array(removedElements)
         }
         
@@ -83,7 +100,9 @@ public extension DestinationPathNavigating {
     }
     
     func removeAll() {
-        navigationPath.removeAll()
+        updatePathInternally {
+            navigationPath.removeAll()
+        }
         currentPresentationID = nil
     }
     
@@ -98,5 +117,23 @@ public extension DestinationPathNavigating {
     
     func index(of identifier: UUID) -> Int? {
         return navigationPath.firstIndex(of: identifier)
+    }
+    
+    func navigationPathDidChange(from oldPath: [UUID]) {
+        // Destinations updates the path through this protocol's methods, so any other removal was made by the system navigation stack itself
+        guard !isUpdatingPathInternally,
+                navigationPath.count < oldPath.count,
+                oldPath.starts(with: navigationPath)
+        else { return }
+        
+        removalHandler?.handleNavigationStackRemovals(removedIDs: Array(oldPath.dropFirst(navigationPath.count)))
+    }
+    
+    /// Runs a path update made by Destinations, so that it isn't mistaken for one made by the system navigation stack.
+    /// - Parameter update: A closure which updates the navigation path.
+    func updatePathInternally(_ update: @MainActor () -> Void) {
+        isUpdatingPathInternally = true
+        defer { isUpdatingPathInternally = false }
+        update()
     }
 }

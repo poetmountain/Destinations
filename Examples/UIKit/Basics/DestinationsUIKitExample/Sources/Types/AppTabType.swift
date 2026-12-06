@@ -25,4 +25,16 @@ public enum AppTabType: String, TabTypeable {
         }
     }
 
+    /// The name of the SF Symbol shown for the tab.
+    var imageName: String {
+        switch self {
+            case .palettes:
+                return "paintpalette"
+            case .home:
+                return "house"
+            case .swiftUI:
+                return "swift"
+        }
+    }
+
 }

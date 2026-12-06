@@ -8,7 +8,7 @@
 
 import XCTest
 @testable import DestinationsSwiftUI
-import Destinations
+@testable import Destinations
 
 @MainActor final class DestinationPathNavigatingTests: XCTestCase {
     
@@ -67,5 +67,54 @@ import Destinations
         XCTAssertEqual(navigator.navigationPath[0], previous)
 
         
+    }
+    
+    func test_navigationStack_removal_notifies_removal_handler() {
+        let path = [UUID(), UUID(), UUID()]
+        let navigator = DestinationNavigator(navigationPath: path)
+        let handler = TestRemovalHandler()
+        navigator.removalHandler = handler
+        
+        // simulates the NavigationStack writing to its path binding
+        navigator.navigationPath = [path[0]]
+        
+        XCTAssertEqual(handler.removedIDs, [[path[1], path[2]]])
+    }
+    
+    func test_destinations_path_updates_do_not_notify_removal_handler() {
+        let path = [UUID(), UUID(), UUID(), UUID()]
+        let navigator = DestinationNavigator(navigationPath: path)
+        let handler = TestRemovalHandler()
+        navigator.removalHandler = handler
+        
+        navigator.backToPreviousPathElement()
+        _ = navigator.backToElement(identifier: path[0])
+        navigator.addPathElement(item: UUID())
+        navigator.removeAll()
+        
+        XCTAssertTrue(handler.removedIDs.isEmpty)
+    }
+    
+    func test_navigationStack_path_writes_that_are_not_removals_do_not_notify_removal_handler() {
+        let path = [UUID(), UUID()]
+        let navigator = DestinationNavigator(navigationPath: path)
+        let handler = TestRemovalHandler()
+        navigator.removalHandler = handler
+        
+        // an unchanged path, such as from a cancelled edge swipe, then a replacement and an addition
+        navigator.navigationPath = path
+        navigator.navigationPath = [UUID()]
+        navigator.navigationPath.append(UUID())
+        
+        XCTAssertTrue(handler.removedIDs.isEmpty)
+    }
+}
+
+/// Records the path elements reported as removed by the system navigation stack.
+@MainActor private final class TestRemovalHandler: NavigationPathRemovalHandling {
+    var removedIDs: [[UUID]] = []
+    
+    func handleNavigationStackRemovals(removedIDs: [UUID]) {
+        self.removedIDs.append(removedIDs)
     }
 }

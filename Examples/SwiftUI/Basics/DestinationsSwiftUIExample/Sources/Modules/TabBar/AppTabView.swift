@@ -43,15 +43,15 @@ struct AppTabView: TabBarViewDestinationInterfacing, DestinationTypes {
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $destinationState.destination.selectedTab) {
-                ForEach($destinationState.destination.activeTabs, id: \.self) { tab in
-                    buildView(for: tab.wrappedValue)
-                    .tag(tab.wrappedValue.type.tabName)
-                    .tabItem {
-                        Label(tab.wrappedValue.type.tabName, systemImage: tab.wrappedValue.type.imageName)
+                ForEach(destinationState.destination.activeTabs, id: \.self) { tab in
+                    Tab(tab.type.tabName, systemImage: tab.type.imageName, value: tab) {
+                        buildView(for: tab)
                     }
                 }
-
             }
+            // the tabs can display as a sidebar, such as on iPad or the inner display of iPhone Duo
+            .tabViewStyle(.sidebarAdaptable)
+            .modifier(SidebarTabBarPlacementModifier())
         }
     }
     
@@ -65,4 +65,20 @@ struct AppTabView: TabBarViewDestinationInterfacing, DestinationTypes {
 
     }
 
+}
+
+
+/// Prefers the sidebar on platforms where a tab view shows either a tab bar or a sidebar, such as the inner display of iPhone Duo.
+private struct SidebarTabBarPlacementModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            content.defaultTabBarPlacement(.sidebar)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
 }

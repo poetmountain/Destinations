@@ -50,10 +50,12 @@ import Foundation
     }
 
     /// Converts the given raw result into `ContentType` using the wrapped transformer.
+    ///
+    /// A custom async Interactor assistant that overrides ``AsyncInteractorAssisting/resolveAsyncRequest(destination:actionType:content:resultTransformer:)`` should call this on the `resultTransformer` it receives, when one is supplied, so that the result transformer supplied by an action sequence step's ``ActionConfiguration/resultTransformer`` is applied to the Interactor's result.
     /// - Parameter result: The raw result data returned by the Interactor.
     /// - Returns: The converted value in the form of a `ContentType`.
     /// - Throws: An error if the wrapped transformer's conversion fails, or if `result` isn't the type the wrapped transformer expects.
-    func transform(result: Any) throws -> ContentType {
+    public func transform(result: Any) throws -> ContentType {
         try box.transform(result: result)
     }
 }

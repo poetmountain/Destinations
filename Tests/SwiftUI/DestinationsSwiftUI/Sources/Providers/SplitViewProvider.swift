@@ -40,7 +40,7 @@ struct SplitViewProvider: ViewDestinationProviding, DestinationTypes {
             }
         }
         
-        let splitViewDestination = NavigationSplitViewDestination<AppSplitView, EventType, DestinationType, ContentType, TabType, InteractorType>(destinationType: DestinationType.splitView, destinationsForColumns: destinationsForColumns, destinationConfigurations: destinationPresentations, parentDestinationID: configuration.parentDestinationID)
+        let splitViewDestination = NavigationSplitViewDestination<AppSplitView, EventType, DestinationType, ContentType, TabType, InteractorType>(destinationType: DestinationType.splitView, destinationsForColumns: destinationsForColumns, columnVisibility: .doubleColumn, destinationConfigurations: destinationPresentations, parentDestinationID: configuration.parentDestinationID)
 
         let splitView = AppSplitView(destination: splitViewDestination)
         splitViewDestination.assignAssociatedView(view: splitView)

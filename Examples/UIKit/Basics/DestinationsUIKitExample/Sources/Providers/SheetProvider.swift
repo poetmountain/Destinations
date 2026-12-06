@@ -21,8 +21,7 @@ struct SheetProvider: ControllerDestinationProviding, DestinationTypes {
         
         let destination = Destination(destinationType: .sheet, destinationConfigurations: destinationPresentations, navigationConfigurations: navigationPresentations, parentDestination: configuration.parentDestinationID)
         
-        let contentController = SheetContentViewController(destination: destination, content: configuration.contentType)
-        let controller = SheetViewController(destination: destination, rootController: contentController)
+        let controller = SheetViewController(destination: destination, content: configuration.contentType)
         destination.assignAssociatedController(controller: controller)
 
         return destination

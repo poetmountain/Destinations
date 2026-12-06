@@ -35,4 +35,7 @@ public struct InterfaceActionData<DestinationType: RoutableDestinations, Content
     /// The identifier of the presentation configuration model associated with this action.
     public var presentationID: UUID?
     
+    /// Determines whether the `NavigationStack` has already removed the Destination from its path.
+    var isNavigationPathAlreadyUpdated: Bool = false
+    
 }

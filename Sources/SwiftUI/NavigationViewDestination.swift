@@ -26,8 +26,6 @@ import Foundation
     public var groupInternalState: GroupDestinationInternalState<DestinationType, ContentType, TabType> = GroupDestinationInternalState()
 
     public var stateModel: (any StateModeling<NavigationViewDestination<EventType, ViewType, DestinationType, ContentType, TabType, InteractorType>>)?
-
-    private(set) var listID: UUID = UUID()
     
     /// The initializer.
     /// - Parameters:

@@ -391,6 +391,139 @@ import Destinations
         XCTAssertNoThrow(try config.buildAssistant(), "Expected .basicAsync to build successfully when a resultTransformer bridges the mismatch")
     }
 
+    // MARK: - custom assistant overriding resolveAsyncRequest
+
+    func test_custom_assistant_resolveAsyncRequest_override_converts_result_for_performAction() async throws {
+        // The Interactor's ResultData isn't the Destination's ContentType, so the custom assistant converts it in its resolveAsyncRequest override
+        let configs = AppDestinationConfigurations<ColorsListView.EventType, DestinationType, ContentType, TabType>()
+        let config = InteractorConfiguration<ColorsListView.InteractorType, MismatchedResultInteractor>(interactorType: .colors, actionType: .fetch, assistantType: .custom(ConvertingMismatchedResultAssistant()))
+        configs.addInteractorConfiguration(configuration: config, for: .retrieveInitialColors)
+
+        let destination = ColorsListView.Destination(destinationType: .colorsList, destinationConfigurations: configs, navigationConfigurations: nil, parentDestination: nil)
+        destination.assignInteractor(MismatchedResultInteractor(), to: .colors)
+        config.assignInteractorAssistant(to: destination, eventType: ColorsListView.EventType.retrieveInitialColors)
+        destination.buildInteractorActions { _ in }
+
+        let result = await destination.performAction(for: .retrieveInitialColors, content: nil)
+
+        switch result {
+            case .success(.colors(models: let models)):
+                XCTAssertEqual(models.first?.name, "mismatched", "Expected the assistant's own conversion of the Interactor's result")
+            case .success(let content):
+                XCTFail("Expected .colors content, got \(content)")
+            case .failure(let error):
+                XCTFail("Expected the override to convert the result, got failure: \(error)")
+        }
+    }
+
+    func test_custom_assistant_resolveAsyncRequest_override_applies_step_resultTransformer() async throws {
+        // A sequence step's resultTransformer is passed to resolveAsyncRequest, and the override applies it with ContentTransformerWrapper's transform(result:) instead of its own conversion
+        let sequenceConfiguration = ActionSequenceConfiguration<ColorsListView.InteractorType, AppContentType>()
+            .step(ActionConfiguration<ColorsListView.InteractorType, AppContentType, MismatchedResultInteractor>(
+                interactorType: .colors,
+                action: .fetch,
+                assistant: .custom(ConvertingMismatchedResultAssistant()),
+                identifier: nil,
+                resultTransformer: MismatchedResultTransformer())
+            )
+
+        let destination = ColorsListView.Destination(destinationType: .colorsList)
+        destination.assignInteractor(MismatchedResultInteractor(), to: .colors)
+
+        let result = await destination.performActions(configuration: sequenceConfiguration, content: nil)
+
+        switch result {
+            case .success(let responses):
+                guard case .colors(models: let models) = responses.results.first?.content else {
+                    XCTFail("Expected .colors content from the step's result transformer")
+                    return
+                }
+                XCTAssertTrue(models.isEmpty, "Expected the step's MismatchedResultTransformer (empty colors) to take precedence over the assistant's own conversion")
+            case .failure(let error):
+                XCTFail("Expected success, got failure: \(error)")
+        }
+    }
+
+    // MARK: - custom assistant with a resultTransformer property
+
+    func test_custom_assistant_resultTransformer_property_converts_result_for_performAction() async throws {
+        // The custom assistant only declares a resultTransformer property; the default resolveAsyncRequest applies it
+        let configs = AppDestinationConfigurations<ColorsListView.EventType, DestinationType, ContentType, TabType>()
+        let config = InteractorConfiguration<ColorsListView.InteractorType, MismatchedResultInteractor>(interactorType: .colors, actionType: .fetch, assistantType: .custom(OutputTransformingAssistant()))
+        configs.addInteractorConfiguration(configuration: config, for: .retrieveInitialColors)
+
+        let destination = ColorsListView.Destination(destinationType: .colorsList, destinationConfigurations: configs, navigationConfigurations: nil, parentDestination: nil)
+        destination.assignInteractor(MismatchedResultInteractor(), to: .colors)
+        config.assignInteractorAssistant(to: destination, eventType: ColorsListView.EventType.retrieveInitialColors)
+        destination.buildInteractorActions { _ in }
+
+        let result = await destination.performAction(for: .retrieveInitialColors, content: nil)
+
+        switch result {
+            case .success(.colors(models: let models)):
+                XCTAssertEqual(models.first?.name, "converted mismatched", "Expected the assistant's resultTransformer property to convert the Interactor's result")
+            case .success(let content):
+                XCTFail("Expected .colors content, got \(content)")
+            case .failure(let error):
+                XCTFail("Expected the resultTransformer property to convert the result, got failure: \(error)")
+        }
+    }
+
+    func test_custom_assistant_resultTransformer_property_is_overridden_by_step_resultTransformer() async throws {
+        // A sequence step's resultTransformer takes precedence over the assistant's resultTransformer property
+        let sequenceConfiguration = ActionSequenceConfiguration<ColorsListView.InteractorType, AppContentType>()
+            .step(ActionConfiguration<ColorsListView.InteractorType, AppContentType, MismatchedResultInteractor>(
+                interactorType: .colors,
+                action: .fetch,
+                assistant: .custom(OutputTransformingAssistant()),
+                identifier: nil,
+                resultTransformer: MismatchedResultTransformer())
+            )
+
+        let destination = ColorsListView.Destination(destinationType: .colorsList)
+        destination.assignInteractor(MismatchedResultInteractor(), to: .colors)
+
+        let result = await destination.performActions(configuration: sequenceConfiguration, content: nil)
+
+        switch result {
+            case .success(let responses):
+                guard case .colors(models: let models) = responses.results.first?.content else {
+                    XCTFail("Expected .colors content from the step's result transformer")
+                    return
+                }
+                XCTAssertTrue(models.isEmpty, "Expected the step's MismatchedResultTransformer (empty colors) to take precedence over the assistant's resultTransformer property")
+            case .failure(let error):
+                XCTFail("Expected success, got failure: \(error)")
+        }
+    }
+
+    func test_custom_assistant_resultTransformer_property_converts_result_in_sequence_step() async throws {
+        // Without a step resultTransformer, the assistant's resultTransformer property converts the step's result
+        let sequenceConfiguration = ActionSequenceConfiguration<ColorsListView.InteractorType, AppContentType>()
+            .step(ActionConfiguration<ColorsListView.InteractorType, AppContentType, MismatchedResultInteractor>(
+                interactorType: .colors,
+                action: .fetch,
+                assistant: .custom(OutputTransformingAssistant()),
+                identifier: nil)
+            )
+
+        let destination = ColorsListView.Destination(destinationType: .colorsList)
+        destination.assignInteractor(MismatchedResultInteractor(), to: .colors)
+
+        let result = await destination.performActions(configuration: sequenceConfiguration, content: nil)
+
+        switch result {
+            case .success(let responses):
+                guard case .colors(models: let models) = responses.results.first?.content else {
+                    XCTFail("Expected .colors content from the assistant's resultTransformer property")
+                    return
+                }
+                XCTAssertEqual(models.first?.name, "converted mismatched")
+            case .failure(let error):
+                XCTFail("Expected success, got failure: \(error)")
+        }
+    }
+
     // MARK: - .basicAsync content injection
 
     func test_basicAsync_forwards_content_to_request_when_requestContentType_matches_contentType() async throws {
@@ -801,10 +934,9 @@ import Destinations
         }
     }
 
-    func test_branch_succeeds_as_noop_when_no_condition_matches_and_content_is_non_nil() async throws {
-        // Unlike the nil-content case above (which fails with .cancelled), when no condition matches,
-        // there's no .otherwise fallback, but content IS present, so the branch succeeds silently as a
-        // no-op: it contributes no new result and passes through the prior accumulated outputs unchanged.
+    func test_branch_fails_with_cancelled_when_no_condition_matches_and_content_is_non_nil() async throws {
+        // Like the nil-content case above, when no condition matches and there's no .otherwise fallback, the branch
+        // fails with .cancelled even though content is present. The prior step's result is preserved in the partial results.
         let branchConfig = ActionBranchConfiguration<ColorsListView.InteractorType, AppContentType>()
             .branch(
                 when: BooleanCondition(false),
@@ -822,10 +954,46 @@ import Destinations
         let result = await destination.performActions(configuration: sequenceConfiguration)
 
         switch result {
-            case .success(let responses):
-                XCTAssertEqual(responses.results.count, 1, "Expected only the retrieve result; a non-matching branch with no fallback should contribute nothing, got \(responses.results.count)")
+            case .success:
+                XCTFail("Expected failure when no branch condition matches and there's no fallback, even with non-nil content")
             case .failure(let error):
-                XCTFail("Expected success (silent no-op) when no condition matches, there's no fallback, but content is non-nil, got failure: \(error)")
+                if case ActionError<AppContentType>.cancelled(partialResults: let partialResults) = error {
+                    XCTAssertEqual(partialResults.results.count, 1, "Expected the prior retrieve result to be preserved in the partial results, got \(partialResults.results.count)")
+                } else {
+                    XCTFail("Expected cancelled(partialResults:) error, got \(error)")
+                }
+        }
+    }
+
+    func test_branch_with_no_match_in_middle_of_sequence_stops_sequence_with_cancelled() async throws {
+        // A non-matching branch with no fallback in the middle of a sequence fails rather than silently skipping the later steps.
+        let branchConfig = ActionBranchConfiguration<ColorsListView.InteractorType, AppContentType>()
+            .branch(
+                when: BooleanCondition(false),
+                action: ActionConfiguration<ColorsListView.InteractorType, AppContentType, ColorsDatasource>(
+                    interactorType: .colors, action: .retrieve,
+                    assistant: .custom(BlueBranchAssistant()), identifier: BranchTestStep.bluePath))
+
+        let sequenceConfiguration = ActionSequenceConfiguration<ColorsListView.InteractorType, AppContentType>()
+            .step(ActionConfiguration<ColorsListView.InteractorType, AppContentType, ColorsDatasource>(
+                interactorType: .colors, action: .retrieve, assistant: .basicAsync, identifier: nil))
+            .step(branchConfig)
+            .step(ActionConfiguration<ColorsListView.InteractorType, AppContentType, ColorsDatasource>(
+                interactorType: .colors, action: .retrieve, assistant: .basicAsync, identifier: nil))
+
+        let destination = buildInteractorDestination(interactor: ColorsDatasource())
+
+        let result = await destination.performActions(configuration: sequenceConfiguration)
+
+        switch result {
+            case .success(let responses):
+                XCTFail("Expected the sequence to fail at the non-matching branch, but it succeeded with \(responses.results.count) result(s)")
+            case .failure(let error):
+                if case ActionError<AppContentType>.cancelled(partialResults: let partialResults) = error {
+                    XCTAssertEqual(partialResults.results.count, 1, "Expected only the first step's result; the step after the branch shouldn't run, got \(partialResults.results.count)")
+                } else {
+                    XCTFail("Expected cancelled(partialResults:) error, got \(error)")
+                }
         }
     }
 
@@ -2616,6 +2784,58 @@ private actor MismatchedResultInteractor: AsyncInteractable {
 private struct MismatchedResultTransformer: ContentTransformable {
     func transform(input: MismatchedResultType) throws -> AppContentType {
         .colors(models: [])
+    }
+}
+
+/// A custom assistant whose Interactor returns `MismatchedResultType`. It converts results only by declaring a `resultTransformer` property, without overriding `resolveAsyncRequest`.
+private struct OutputTransformingAssistant: AsyncInteractorAssisting, DestinationTypes {
+    typealias InteractorType = ColorsListView.InteractorType
+    typealias Request = MismatchedResultRequest
+    let interactorType: InteractorType = .colors
+    let resultTransformer: (any ContentTransformable<MismatchedResultType, AppContentType>)? = NamedColorResultTransformer()
+
+    func asyncRequest<Destination: InteractorResultHandling>(destination: Destination, actionType: Request.ActionType, content: ContentType?) async -> Result<Request.ResultData, Error> where Destination.InteractorType == InteractorType {
+        await destination.performRequest(interactor: interactorType, request: Request(action: actionType))
+    }
+}
+
+/// Converts `MismatchedResultType` into `.colors` content named after the result value, so tests can tell it apart from `MismatchedResultTransformer`.
+private struct NamedColorResultTransformer: ContentTransformable {
+    func transform(input: MismatchedResultType) throws -> AppContentType {
+        switch input {
+            case .value(let name):
+                return .colors(models: [ColorViewModel(colorID: UUID(), color: .green, name: "converted \(name)")])
+        }
+    }
+}
+
+/// A custom assistant whose Interactor returns `MismatchedResultType`. It overrides `resolveAsyncRequest` to convert the result into `AppContentType` itself, unless the caller supplies a result transformer.
+private struct ConvertingMismatchedResultAssistant: AsyncInteractorAssisting, DestinationTypes {
+    typealias InteractorType = ColorsListView.InteractorType
+    typealias Request = MismatchedResultRequest
+    let interactorType: InteractorType = .colors
+    let requestMethod: InteractorRequestMethod = .async
+
+    func asyncRequest<Destination: InteractorResultHandling>(destination: Destination, actionType: Request.ActionType, content: ContentType?) async -> Result<Request.ResultData, Error> where Destination.InteractorType == InteractorType {
+        await destination.performRequest(interactor: interactorType, request: Request(action: actionType))
+    }
+
+    func resolveAsyncRequest<Destination: InteractorResultHandling>(destination: Destination, actionType: any InteractorRequestActionTypeable, content: ContentType?, resultTransformer: ContentTransformerWrapper<ContentType>?) async -> Result<ContentType, any Error> where Destination.InteractorType == InteractorType {
+        guard let actionType = actionType as? Request.ActionType else {
+            return .failure(DestinationsError.incompatibleType(message: "\(actionType)"))
+        }
+
+        let result = await asyncRequest(destination: destination, actionType: actionType, content: content)
+
+        return result.flatMap { rawResult in
+            if let resultTransformer {
+                return Result { try resultTransformer.transform(result: rawResult) }
+            }
+            switch rawResult {
+                case .value(let name):
+                    return .success(.colors(models: [ColorViewModel(colorID: UUID(), color: .red, name: name)]))
+            }
+        }
     }
 }
 

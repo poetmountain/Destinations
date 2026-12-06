@@ -7,13 +7,13 @@
 //
 //  Licensed under MIT License. See LICENSE file in this repository.
 
-import SwiftUI
+import Foundation
 import Destinations
 
 @Observable
 final class ColorDetailState: StateModeling {
-    typealias Destination = ColorDetailView.Destination
-    typealias EventType = ColorDetailView.EventType
+    typealias Destination = ColorDetailViewController.Destination
+    typealias EventType = ColorDetailViewController.EventType
     typealias InteractorType = Destination.InteractorType
     typealias ContentType = Destination.ContentType
 
@@ -26,10 +26,6 @@ final class ColorDetailState: StateModeling {
     }
 
     func handleEvent(_ type: EventType, content: ContentType? = nil) {
-        switch type {
-            case .none:
-                break
-        }
     }
 
     func prepareForAppearance(isVisible: Bool) {

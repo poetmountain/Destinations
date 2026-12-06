@@ -88,8 +88,5 @@ struct DynamicRouteView: NavigatingDestinationInterfacing, DestinationTypes {
         destinationView(for: destinationToBuild)
             .id(destinationToBuild.id.uuidString)
             .onDestinationDisappear(destination: destinationToBuild, navigationDestination: destination())
-            .goBackButton {
-                backToPreviousDestination(currentDestination: destinationToBuild)
-            }
     }
 }

@@ -286,6 +286,9 @@ public extension ViewFlowable {
                 if let oldID = configuration.currentDestinationID {
                     if let oldDestination = strongSelf.destination(for: oldID) as? any ViewDestinationable<DestinationType, ContentType, TabType> {
                         oldDestination.prepareForDisappearance(wasVisible: true)
+                    } else {
+                        // The old Destination was already removed by an earlier run of this closure, so we need to avoid running any additional completion code here
+                        return
                     }
                     strongSelf.removeDestination(destinationID: oldID)
                 }
@@ -406,6 +409,25 @@ public extension ViewFlowable {
             }
         }
         
+        // Here we subscribe to columns disappearing from a collapsed split view in order to update the current Destination when the user goes back to a previous column. SwiftUI doesn't report this in a NavigationStack's path when the user goes back from the root of a column's stack, and unfortunately its `preferredCompactColumn` updates don't reliably name the visible column when columns contain NavigationStacks.
+        if let splitViewDestination = destination as? any NavigationSplitViewDestinationable<DestinationType, ContentType, TabType> {
+            splitViewDestination.groupInternalState.columnDisappearedClosure = { [weak self, weak splitViewDestination] column in
+                // A column also disappears when a presentation shows a later column, but by then the presented Destination in that later column is the current one, so only a column containing the current Destination is being gone back from
+                guard let self, let splitViewDestination, let currentID = self.currentDestination?.id, splitViewDestination.column(containing: currentID) == column, let previousColumn = splitViewDestination.column(before: column), let columnDestination = splitViewDestination.currentDestination(for: previousColumn), let activeDestination = self.destination(for: columnDestination.id) else { return }
+
+                splitViewDestination.updateCurrentDestination(destinationID: columnDestination.id)
+                self.updateCurrentDestination(destination: activeDestination)
+            }
+
+            // SwiftUI also sets the compact column when the user goes back from a column. This catches going back from a column which SwiftUI rebuilt when a Destination was presented in it, which doesn't disappear again afterward. Columns containing a NavigationStack are skipped, as SwiftUI can set an earlier column while the user is still going back within the stack.
+            splitViewDestination.groupInternalState.compactColumnChangedClosure = { [weak self, weak splitViewDestination] newColumn in
+                guard let self, let splitViewDestination, let currentID = self.currentDestination?.id, let currentColumn = splitViewDestination.column(containing: currentID), splitViewDestination.column(newColumn, isBefore: currentColumn), let currentColumnRoot = splitViewDestination.rootDestination(for: currentColumn), !(currentColumnRoot is any NavigatingViewDestinationable<DestinationType, ContentType, TabType>), let columnDestination = splitViewDestination.currentDestination(for: newColumn), let activeDestination = self.destination(for: columnDestination.id) else { return }
+
+                splitViewDestination.updateCurrentDestination(destinationID: columnDestination.id)
+                self.updateCurrentDestination(destination: activeDestination)
+            }
+        }
+
         // supply DestinationNavigating object
         if configuration.navigator == nil {
             if let currentDestination {

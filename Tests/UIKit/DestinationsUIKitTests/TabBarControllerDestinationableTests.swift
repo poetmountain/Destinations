@@ -299,4 +299,35 @@ import UIKit
 
     }
     
+
+    func test_replaceChild_keeps_navigation_controller_of_other_tabs() throws {
+        // the palettes tab is a navigation controller with a pushed Destination
+        let nav = DefaultNavigationControllerDestination<EventType, DestinationType, AppContentType, TabType, InteractorType>(destinationType: .navController)
+        let navController = DefaultNavigationController(destination: nav)
+        nav.assignAssociatedController(controller: navController)
+        let colors = TestColorsViewController.Destination(destinationType: .colorsList, destinationConfigurations: nil, navigationConfigurations: nil)
+        colors.assignAssociatedController(controller: TestColorsViewController(destination: colors))
+        nav.addChild(childDestination: colors, shouldAnimate: false)
+        let pushed = ColorDetailViewController.Destination(destinationType: .colorDetail)
+        pushed.assignAssociatedController(controller: ColorDetailViewController(destination: pushed))
+        nav.addChild(childDestination: pushed, shouldAnimate: false)
+
+        let home = ColorDetailViewController.Destination(destinationType: .colorDetail)
+        home.assignAssociatedController(controller: ColorDetailViewController(destination: home))
+
+        let startingTabs: [AppTabType] = [.palettes, .home]
+        let tabsDestination = try XCTUnwrap(TabBarControllerDestination<AppTabBarController, AppTabBarController.Events, DestinationType, ContentType, TabType, InteractorType>(type: .tabBar(tabs: startingTabs), tabDestinations: [nav, home], tabTypes: startingTabs, selectedTab: .palettes))
+        let tabsController = AppTabBarController(destination: tabsDestination)
+        tabsDestination.assignAssociatedController(controller: tabsController)
+        tabsDestination.updateChildren()
+
+        let newHome = ColorDetailViewController.Destination(destinationType: .colorDetail)
+        let newHomeController = ColorDetailViewController(destination: newHome)
+        newHome.assignAssociatedController(controller: newHomeController)
+        tabsDestination.replaceChild(currentID: home.id, with: newHome)
+
+        XCTAssertTrue(tabsController.viewControllers?.first === navController, "Expected the palettes tab to keep its navigation controller")
+        XCTAssertEqual(navController.viewControllers.count, 2, "Expected the palettes tab's navigation stack to be unchanged")
+        XCTAssertTrue(tabsController.viewControllers?.last === newHomeController)
+    }
 }

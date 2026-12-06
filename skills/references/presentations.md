@@ -29,6 +29,8 @@ struct ColorsListProvider: ViewDestinationProviding, DestinationTypes {
 
         presentationsData = [.color: colorSelection]
     }
+
+    // buildDestination(...): see references/providers.md
 }
 
 // State model:
@@ -62,6 +64,20 @@ let sheetPresent = DestinationPresentation<DestinationType, ContentType, TabType
 
 The presenting Destination's **state model** conforms to `SheetPresenting` (`var sheetPresentation = SheetPresentation()`), and its View applies `.destinationSheet(presentation: stateModel.sheetPresentation)`. Only one sheet per Destination at a time.
 
+To size a sheet to its content, use the `.fitsContent` detent rather than measuring the content's height yourself. In UIKit, create it in the options' `configurationClosure`, ordered smallest to largest.
+
+```swift
+// SwiftUI
+let swiftUIOptions = ViewSheetPresentationOptions(presentationDetents: [.fitsContent, .large])
+
+// UIKit
+let uiKitOptions = ControllerSheetPresentationOptions(configurationClosure: { sheet in
+    sheet.detents = [.fitsContent(in: sheet), .large()]
+})
+```
+
+In UIKit, a SwiftUI View in a `SwiftUIContainerController` resizes the sheet automatically. For other content, call `invalidateFitsContentDetent()` on the content's Destination after its height changes.
+
 ## Example: dismissing a sheet
 
 For an app with a few sheets, give each sheet its own Destination and bind its Done Event to a dismiss in the sheet's Provider. The sheet's state model triggers it like any other presentation.
@@ -91,7 +107,16 @@ private func showSheet(for type: EventType) {
 }
 ```
 
-The dynamic sheet's Provider reads `.dynamicView(view:)` from `configuration.contentType` and wraps it in a View with no Events. From the presenting state model, `destination?.dismissSheet()` also dismisses its sheet. Both shortcuts are SwiftUI only; UIKit Destinations have no `dismissSheet()`.
+The dynamic sheet's Provider reads `.dynamicView(view:)` from `configuration.contentType` and wraps it in a View with no Events. From the presenting state model, `destination?.dismissSheet()` also dismisses its sheet.
+
+In UIKit, a close button inside the sheet calls `dismissSheet()` on its Destination. It works from the sheet's root controller or one nested inside it. Don't call `dismiss(animated:)` on the controller directly; Destinations doesn't hear about programmatic dismissals.
+
+```swift
+// UIKit sheet controller
+closeButton.addAction(UIAction { [weak self] _ in
+    self?.destination().dismissSheet()
+}, for: .primaryActionTriggered)
+```
 
 ## Example: deep link path
 

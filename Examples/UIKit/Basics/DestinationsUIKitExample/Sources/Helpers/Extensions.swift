@@ -44,20 +44,5 @@ extension UIViewController {
     }
 }
 
-extension UITabBarItem {
-    func tabBarItemShowingOnlyImage() -> UITabBarItem {
-        // offset to center
-        self.imageInsets = UIEdgeInsets(top: 12, left:0, bottom:-20, right:0)
-        // displace to hide
-        self.titlePositionAdjustment = UIOffset(horizontal:0, vertical:-30000)
-        
-        return self
-    }
-
-    func tabBarItemShowingOnlyText() -> UITabBarItem {
-        self.titlePositionAdjustment = UIOffset(horizontal: 0, vertical: -16)
-        return self
-    }
-}
 
 typealias VoidClosure = () -> Void

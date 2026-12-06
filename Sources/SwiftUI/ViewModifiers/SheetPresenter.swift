@@ -48,8 +48,8 @@ public struct SheetPresenter: ViewModifier {
             self.sheetPresentation.removeCurrentSheet()
             
         }, content: {
-            self.sheetPresentation.sheet?.view
-            .presentationDetents(sheetPresentation.presentationDetents)
+            SheetContentContainerView(detents: sheetPresentation.presentationDetents, selection: $sheetPresentation.selectedDetent, contentAlignment: sheetPresentation.contentAlignment, content: self.sheetPresentation.sheet?.view, applyPresentationModifiers: sheetPresentation.sheet?.options?.applyPresentationModifiers ?? { $0 })
+            .environment(\.destinationSheetSelectedDetent, $sheetPresentation.selectedDetent)
             .presentationContentInteraction(sheetPresentation.contentInteractionMode)
             .presentationBackgroundInteraction(sheetPresentation.backgroundInteractionMode)
         })

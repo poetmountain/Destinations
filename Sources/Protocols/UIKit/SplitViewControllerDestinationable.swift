@@ -21,7 +21,7 @@ public protocol SplitViewControllerDestinationable<DestinationType, ContentType,
     /// - Parameters:
     ///   - destination: A UIKit-based Destination to be presented.
     ///   - column: The column to present this Destination in.
-    ///   - shouldUpdateSelectedColumn: Determines whether the column should become the current one.
+    ///   - shouldUpdateSelectedColumn: Determines whether the column should become the current one. When `true` and the `UISplitViewController` is collapsed, the column is also shown.
     func presentDestination(destination: any ControllerDestinationable<DestinationType, ContentType, TabType>, in column: UISplitViewController.Column, shouldUpdateSelectedColumn: Bool, removeDestinationFromFlowClosure: RemoveDestinationFromFlowClosure?)
     
     /// Returns a column type if it finds a Destination identifier which matches the root Destination for that column.
@@ -53,6 +53,11 @@ public protocol SplitViewControllerDestinationable<DestinationType, ContentType,
     ///   - column: The column of the `UISplitViewController` to search in.
     /// - Returns: A Destination of the specified type, if one was found.
     func findDestination(typeToFind: DestinationType, currentLevel: any ControllerDestinationable<DestinationType, ContentType, TabType>, column: UISplitViewController.Column) -> (any ControllerDestinationable<DestinationType, ContentType, TabType>)?
+
+    /// Updates the current Destination to the one whose view controller is visible in this Destination's collapsed `UISplitViewController`, such as after the user goes back to a previous column. This is done after any column transition in progress finishes. When the split view is expanded, this method does nothing.
+    ///
+    /// - Important: ``ControllerFlow`` becomes the `UISplitViewController`'s delegate and calls this method automatically, unless a delegate was already assigned to the split view controller. If you assign your own delegate, call this method from its `splitViewController(_:willShow:)`, `splitViewController(_:willHide:)`, and `splitViewControllerDidCollapse(_:)` methods to keep the current Destination in sync.
+    func updateCurrentDestinationForVisibleColumn()
 }
 
 public extension SplitViewControllerDestinationable {
@@ -88,6 +93,9 @@ public extension SplitViewControllerDestinationable {
         
         destination.prepareForPresentation()
 
+        if shouldUpdateSelectedColumn {
+            showColumnIfCollapsed(column)
+        }
     }
     
     func updateChildren() {
@@ -128,9 +136,11 @@ public extension SplitViewControllerDestinationable {
                 navDestination.addChild(childDestination: newDestination, shouldAnimate: true)
                 
             } else {
-                // this is the main destination in the column so remove the column
+                // This is the main Destination in the column, so the new Destination takes its place and the old one is removed. The new Destination becomes current first so that the removal reports it as the current child.
+                destinationIDsForColumns[childColumn] = newDestination.id
                 controller.setViewController(newController, for: childColumn)
-                
+                updateCurrentDestination(destinationID: newDestination.id)
+                removeChild(identifier: currentID, removeDestinationFromFlowClosure: removeDestinationFromFlowClosure)
             }
             
             groupInternalState.currentChildDestination = newDestination
@@ -144,7 +154,7 @@ public extension SplitViewControllerDestinationable {
     
     func removeChild(identifier: UUID, removeDestinationFromFlowClosure: RemoveDestinationFromFlowClosure?) {
         
-        guard let childColumn = self.column(containing: identifier), let childDestination = self.childForIdentifier(destinationIdentifier: identifier) else { return }
+        guard let childDestination = self.childForIdentifier(destinationIdentifier: identifier) else { return }
         
         DestinationsSupport.logger.log("Removing SplitViewController child \(childDestination.id) : \(childDestination.type)", level: .verbose)
         
@@ -154,13 +164,14 @@ public extension SplitViewControllerDestinationable {
             groupedChild.removeAllChildren()
         }
         
-        if let activeDestination = currentDestination(for: childColumn), activeDestination.parentDestinationID() != nil, let rootDestination = self.rootDestination(for: childColumn) {
+        // This is skipped when the Destination has already been removed from its column, such as when the column's root controller was replaced
+        if let childColumn = self.column(containing: identifier), let activeDestination = currentDestination(for: childColumn), activeDestination.parentDestinationID() != nil, let rootDestination = self.rootDestination(for: childColumn) {
             if let navController = rootDestination as? any NavigatingControllerDestinationable {
                 // parent destination is a nav controller so tell it to remove the child
                 navController.removeChild(identifier: identifier, removeDestinationFromFlowClosure: nil)
 
                 if let lastDestination = navController.currentChildDestination() as? any ControllerDestinationable<DestinationType, ContentType, TabType> {
-                    groupInternalState.currentChildDestination = lastDestination
+                    updateCurrentDestination(destinationID: lastDestination.id)
                 }
                 
             } else if let splitViewController = currentController() as? any SplitViewControllerDestinationInterfacing, activeDestination.id == identifier {
@@ -274,6 +285,53 @@ public extension SplitViewControllerDestinationable {
         return nil
     }
     
+    /// Shows the specified column when this Destination's `UISplitViewController` is collapsed, so that a Destination presented in a column which isn't currently visible appears. This is used internally by Destinations.
+    /// - Parameter column: The `UISplitViewController` column to show.
+    internal func showColumnIfCollapsed(_ column: UISplitViewController.Column) {
+        guard let controller, controller.isCollapsed else { return }
+
+        controller.show(column)
+    }
+
+    func updateCurrentDestinationForVisibleColumn() {
+        guard let controller else { return }
+
+        // The collapsed navigation stack hasn't changed yet when a column is about to be shown or hidden, so the visible controller is found once the transition finishes
+        if let transitionCoordinator = controller.transitionCoordinator {
+            transitionCoordinator.animate(alongsideTransition: nil) { [weak self] context in
+                // a cancelled transition, such as an interactive back swipe the user abandons, leaves the stack unchanged
+                guard !context.isCancelled else { return }
+                self?.updateCurrentDestinationFromCollapsedStack()
+            }
+        } else {
+            Task { @MainActor [weak self] in
+                self?.updateCurrentDestinationFromCollapsedStack()
+            }
+        }
+    }
+
+    /// Updates the current Destination to the one whose view controller is at the top of this Destination's collapsed `UISplitViewController`, and reports it to the Flow. This is used internally by Destinations.
+    internal func updateCurrentDestinationFromCollapsedStack() {
+        // UIKit doesn't report every column change in a collapsed split view with the column that's becoming visible, such as when the user goes back from the secondary column to a pushed view controller in the supplementary column, so the visible controller is found from the collapsed navigation stack instead.
+        // When collapsed, the split view controller shows the compact column if it has one, or else a navigation controller that the other columns are collapsed into. That's the primary column's own navigation controller, or the one UIKit wraps it in. Columns which have their own navigation controller are pushed onto it as children.
+        guard let controller, controller.isCollapsed, let collapsedRoot = controller.viewController(for: .compact) ?? controller.viewController(for: .primary) else { return }
+
+        var visibleController: UIViewController = collapsedRoot.navigationController ?? collapsedRoot
+        while let navigationController = visibleController as? UINavigationController, let topController = navigationController.topViewController {
+            visibleController = topController
+        }
+
+        guard let visibleID = (visibleController as? any DestinationInterfacing)?.destination().id else { return }
+
+        // A Destination pushed onto a column's navigation stack isn't a child of this split view, so the column's root Destination becomes the current child instead
+        if childForIdentifier(destinationIdentifier: visibleID) != nil {
+            updateCurrentDestination(destinationID: visibleID)
+        } else if let column = column(containing: visibleID), let columnRoot = rootDestination(for: column) {
+            updateCurrentDestination(destinationID: columnRoot.id)
+        }
+        groupInternalState.visibleDestinationChangedClosure?(visibleID)
+    }
+
     /// Updates multiple Destinations in the specified columns. This is used internally by Destinations.
     /// - Parameters:
     ///   - columns: An dictionary of Destination identifiers whose keys are column types.

@@ -50,17 +50,19 @@ public final class SplitViewControllerDestination<EventType: EventTypeable, Dest
         self.internalState.systemNavigationConfigurations = navigationConfigurations
         self.internalState.parentDestinationID = parentDestinationID
         
-        for (column, destination) in destinationsForColumns {
+        // The columns are presented in column order rather than the dictionary's order, which can change between launches.
+        let orderedColumns = destinationsForColumns.sorted { $0.key.rawValue < $1.key.rawValue }
+        for (column, destination) in orderedColumns {
             destinationIDsForColumns[column] = destination.id
-            presentDestination(destination: destination, in: column)
+            presentDestination(destination: destination, in: column, shouldUpdateSelectedColumn: false)
         }
 
-        // `presentDestination(in:)` only updates `currentChildDestination`, which means the Flow's
-        // completion closure will later call `prepareForAppearance(isVisible:)` on just that one
-        // destination. Invoke it here for the other columns so every initial column destination
-        // gets the appearance hook exactly once.
-        if let currentChildID = groupInternalState.currentChildDestination?.id {
-            for destination in destinationsForColumns.values where destination.id != currentChildID {
+        // The initial current Destination is the primary column, falling back to the first column if the primary isn't available.
+        if let currentDestination = destinationsForColumns[.primary] ?? orderedColumns.first?.value {
+            updateCurrentDestination(destinationID: currentDestination.id)
+            
+            // The Flow's completion closure will call `prepareForAppearance(isVisible:)` on just the `currentChildDestination`. We call it here for the other columns
+            for destination in destinationsForColumns.values where destination.id != currentDestination.id {
                 destination.prepareForAppearance(isVisible: true)
             }
         }

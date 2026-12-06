@@ -37,13 +37,16 @@ final class SplitViewProvider: ControllerDestinationProviding, AppDestinationTyp
                 
         var destinationsForColumns: [UISplitViewController.Column: any ControllerDestinationable<DestinationType, ContentType, TabType>] = [:]
         
-        // create initial content for each column
+        // create initial content for each column, which starts with the first group of colors and its first color
+        let initialGroup = ColorGroupsDatasource.groups.first
         var childDestinations: [any ControllerDestinationable] = []
         for (column, contentType) in initialContent {
-            let splitViewConfiguration = configuration
+            let splitViewConfiguration = configuration.copy()
             splitViewConfiguration.destinationType = contentType
-            if contentType == .colorNav {
-                splitViewConfiguration.contentType = .color(model: ColorViewModel(color: .red, name: "Red"))
+            if contentType == .colorsList, let initialGroup {
+                splitViewConfiguration.contentType = .colorGroup(model: initialGroup)
+            } else if contentType == .colorDetail, let initialColor = initialGroup?.colors.first {
+                splitViewConfiguration.contentType = .color(model: initialColor)
             }
             
             if let destination = appFlow.buildDestination(for: splitViewConfiguration) {
@@ -54,14 +57,10 @@ final class SplitViewProvider: ControllerDestinationProviding, AppDestinationTyp
         
         let splitViewDestination = SplitViewControllerDestination<EventType, DestinationType, ContentType, TabType, InteractorType>(type: DestinationType.splitView, destinationsForColumns: destinationsForColumns, destinationConfigurations: destinationPresentations, navigationConfigurations: navigationPresentations)
 
-        let splitViewController = SplitViewController(destination: splitViewDestination, style: .doubleColumn)
-        splitViewController.preferredDisplayMode = .oneOverSecondary
+        let splitViewController = SplitViewController(destination: splitViewDestination, style: .tripleColumn)
+        splitViewController.preferredDisplayMode = .twoBesideSecondary
         splitViewDestination.assignAssociatedController(controller: splitViewController)
 
-        for destination in childDestinations {
-            splitViewDestination.setParentID(id: destination.id)
-        }
-        
         return splitViewDestination
         
     }

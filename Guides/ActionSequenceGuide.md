@@ -29,7 +29,7 @@ let retrieveStep = ActionConfiguration<AppInteractorType, AppContentType, NotesD
     identifier: StepType.retrieve)
 ```
 
-The `identifier` is optional but recommended when you want to look up a specific step's result afterward. It can be any type that conforms to `ActionIdentifying`, but an enum case is the recommended choice.
+The `identifier` parameter can be `nil`, but setting one is recommended when you want to look up a specific step's result afterward. It can be any type that conforms to `ActionIdentifying`, but an enum case is the recommended choice.
 
 When you need custom logic in a step's request — for example, attaching specific parameters from the content flowing in — pass a custom assistant via `.custom(...)`:
 
@@ -40,6 +40,8 @@ let saveStep = ActionConfiguration<AppInteractorType, AppContentType, NotesDatas
     assistant: .custom(NotesAssistant()),
     identifier: StepType.save)
 ```
+
+If a step's Interactor uses its own request or result types rather than the Destination's content type, you can transform them with the `.transformer(request:result:)` assistant type. A custom assistant transforms its results with its own `resultTransformer` property, and a step that uses a custom assistant can override that transformation by supplying a result transformer with the `resultTransformer` parameter. See [Transformers](UserGuide.md#transformers) in the User Guide for an overview of transformer usage.
 
 ### Chaining Steps
 
@@ -54,7 +56,7 @@ let config = ActionSequenceConfiguration<AppInteractorType, AppContentType>()
 
 ### Passing Results Between Steps
 
-Each sequence step automatically creates an output conduit that forwards the preceding step's output content to the next step. You can also supply an optional transformer to transform the incoming content if the two steps have different content shapes. When the content type needs to change between steps, supply an `inputTransformer` on the step that should receive the transformed value. It converts the *previous* step's output before this step receives it:
+Each sequence step automatically creates an output conduit that forwards the preceding step's output content to the next step. When the next step expects a different content shape (e.g. a data model with a file reference instead of retrieved image data), supply an *input transformer* on the step that should receive the transformed value. It converts the *previous* step's output before this step receives it:
 
 ```swift
 .step(retrieveImages)
@@ -63,18 +65,18 @@ Each sequence step automatically creates an output conduit that forwards the pre
 
 Note that `inputTransformer` has no effect on the first `.step()` call in a chain, since there's no previous step to transform from.
 
-Transformers conform to `ContentTransformable`, which requires a single `transform(input:) throws -> ContentType` method which takes an `Input` type and returns an `Output` type, both of which should conform to `ContentTypeable`.
+Transformers conform to `ContentTransformable`, which requires a single `transform(input: Input) throws -> Output` method where `Input` and `Output` both conform to `ContentTypeable`. More specifically, they should both belong to the same enum content type defined by the `ActionSequenceConfiguration` object. This differs from the request and result transformers which convert an Interactor's own types; see [Transformers](UserGuide.md#transformers) in the User Guide.
 
 ```swift
 struct ImageToFileTransformer: ContentTransformable {
 
-    func transform(input: ImageInteractorContent) throws -> AppContentType {
+    func transform(input: AppContentType) throws -> AppContentType {
         guard case .image(let model) = input else {
             throw SequenceError.unexpectedContent
         }
         guard let data = model.image.pngData() else {
-            throw ExampleError.invalidImage
-        }
+            throw ExampleError.invalidImage
+        }
 
         return .imageFile(ImageFile(data: data, url: model.url))
     }
@@ -111,7 +113,7 @@ When all of an `ActionGroup`'s children finish their actions, a merger object co
 ```swift
 struct MyResultsMerger: ActionResultsMerging {
     func merge(results: [ActionResult<AppContentType>]) throws -> AppContentType {
-        let allItems = results.results.compactMap { result -> [MyItem]? in
+        let allItems = results.compactMap { result -> [MyItem]? in
             guard case .items(let items) = result.content else { return nil }
             return items
         }.flatMap { $0 }
@@ -122,9 +124,9 @@ struct MyResultsMerger: ActionResultsMerging {
 
 ## Branching Paths
 
-An `ActionBranch` is an `ActionPerformable` conforming type which selects and runs one of several actions based on provided conditions, evaluated against the current content and previous results in a sequence and runs the first path whose conditions return `true`. Branches are mainly only used as a step in an ``ActionSequence``.
+An `ActionBranch` is an `ActionPerformable` conforming type which selects and runs one of several actions based on provided conditions, evaluated against the current content and previous results in a sequence and runs the first path whose conditions return `true`. Branches are mainly only used as a step in an `ActionSequence`.
 
-`ActionBranch` evaluates its `BranchConditionable` conditions in declaration order and runs the first path whose condition (or conditions, if a group condition like `AllSatisfyCondition` or `AnySatisfyCondition` is used) returns `true`. If no condition matches and there's no fallback action, the branch fails with `ActionError.cancelled(partialResults:)`. To guarantee a fallback path, you can add on an `.otherwise` path at the end of the branch chain. After the selected path action completes, `ActionBranch` applies the path's optional transformer to the result and forwards the content through its own output conduit to the next sequence step, recording one ``ActionResult`` with origin `ActionResponseOrigin.branch`.
+`ActionBranch` evaluates its `BranchConditionable` conditions in declaration order and runs the first path whose condition (or conditions, if a group condition like `AllSatisfyCondition` or `AnySatisfyCondition` is used) returns `true`. If no condition matches and there's no fallback action, the branch fails with `ActionError.cancelled(partialResults:)`. To guarantee a fallback path, you can add on an `.otherwise` path at the end of the branch chain. After the selected path action completes, `ActionBranch` applies the path's optional transformer to the result and forwards the content through its own output conduit to the next sequence step, recording one `ActionResult` with origin `ActionResponseOrigin.branch`.
 
 In the example below, if there are images passed-in from the previous step, it will process the images with a filter. If instead the content is text, it will render the text into an image. If neither was provided, it will choose the fallback action.
 
@@ -148,9 +150,9 @@ To provide a fallback action that runs in the case that no branch conditions mat
 .otherwise(.fail)   // sequence stops and returns partial results as a failure
 ```
 
-### Per-Path Transformers
+### Per-Branch Transformers
 
-Each branch path accepts an optional transformer that transforms the output of its action before it exits the branch. This is useful when different paths return different content types and the next sequence step expects a consistent type:
+Each branch path accepts an optional output transformer that transforms the output of its action before it exits the branch. This is useful when different branches produce different shapes of content and the next sequence step expects a consistent one:
 
 ```swift
 ActionBranchConfiguration<AppInteractorType, AppContentType>()
@@ -165,8 +167,8 @@ Three built-in condition types ship with Destinations:
 
 **`BooleanCondition`** tests a single `Bool` value. The condition passes when the value is `true`. Chaining `.negated()` on it turns the value expectation to `false` for the condition to pass.
 ```swift
-BooleanCondition(isOnline)           // returns true when isOnline == true
-BooleanCondition(isOnline).negated() // returns true when isOnline == false
+BooleanCondition<AppContentType>(isOnline)           // returns true when isOnline == true
+BooleanCondition<AppContentType>(isOnline).negated() // returns true when isOnline == false
 ```
 
 **`AllSatisfyCondition`** takes an array of conditions and passes when all of them pass (logical AND):
@@ -204,15 +206,15 @@ Like the built-in condition classes, your custom conditions automatically suppor
 
 ## Running a Sequence
 
-There's two ways to run an action sequence. Both variants of the `performActions` method are `async` and returns a `Result` once the whole pipeline finishes (or fails). 
+There's two ways to run an action sequence. Both variants of the `performActions` method are `async` and return a `Result` once the whole pipeline finishes (or fails). 
 
-The first way is to assign a `ActionSequenceConfiguration` or `ActionGroupConfiguration` to an Event in a Provider's `interactorsData` dictionary (they both conform to `InteractorConfiguring`), and then call it `performActions(for:content:)` on a Destination. The optional `content` parameter seeds the first step with initial data.
+The first way is to assign a `ActionSequenceConfiguration` or `ActionGroupConfiguration` to an Event in a Provider's `interactorsData` dictionary (they both conform to `InteractorConfiguring`), and then call `performActions(for:content:)` on a Destination with that Event. The optional `content` parameter seeds the first step with initial data.
 
 ```swift
 let result = await destination.performActions(for: .retrievalEvent, content: nil)
 ```
 
-The second way is by creating an `ActionSequenceConfiguration` at runtime and passed directly into `performActions(configuration: content:)`. This allows you to create the sequence steps dynamically and avoids having to create a new Event type for every action sequence you wish to run. The optional `content` parameter seeds the first step with initial data.
+The second way is by creating an `ActionSequenceConfiguration` at runtime and passing it directly into `performActions(configuration:content:)`. This allows you to create the sequence steps dynamically and avoids having to create a new Event type for every action sequence you wish to run. The optional `content` parameter seeds the first step with initial data.
 
 ```swift
 let result = await destination.performActions(configuration: config, content: nil)
@@ -220,11 +222,11 @@ let result = await destination.performActions(configuration: config, content: ni
 
 ### Safety checks
 
-Action sequences and groups can be registered at Provider build-time and tied to a specific Event, just like regular Interactor requests, which allows the built-in preflight checks to verify that each Interactor used is attached to the Destination. However their configuration objects can also be built at runtime and passed directly via `performActions(configuration: content:)` without an assigned Event. This means that they do not get the same safety check until they are run. If any of the Interactors their child actions use are missing, `performActions(...)` returns an `DestinationsError.unregisteredInteractor` error immediately (before any steps are run), so you'll get an early fail rather than a mid-sequence failure. Still, calling action sequences at runtime is inherently less safe due to this, so be sure to assign the Interactors you want to use in the Provider.
+Action sequences and groups can be registered at Provider build-time and tied to a specific Event, just like regular Interactor requests, which allows the built-in preflight checks to verify that each Interactor used is attached to the Destination. However their configuration objects can also be built at runtime and passed directly via `performActions(configuration:content:)` without an assigned Event. This means that they do not get the same safety check until they are run. If any of the Interactors their child actions use are missing, `performActions(...)` returns an `DestinationsError.unregisteredInteractor` error immediately (before any steps are run), so you'll get an early fail rather than a mid-sequence failure. Still, calling action sequences at runtime is inherently less safe due to this, so be sure to assign the Interactors you want to use in the Provider.
 
 ## Cancellation
 
-The sequence runs inside a Swift structured `Task`. `ActionSequence` and `ActionGroup` support Task cancellation. If you save a reference to the enclosing Task you can call `cancel()` on it to cancel the in-progress sequence. A good place to call this is in the state model's `cleanupResources()` method, which will be called the model's Destination is removed the Flow.
+The sequence runs inside a Swift structured `Task`. `ActionSequence` and `ActionGroup` support Task cancellation. If you save a reference to the enclosing Task you can call `cancel()` on it to cancel the in-progress sequence. A good place to call this is in the state model's `cleanupResources()` method, which is called when the model's Destination is removed from the Flow.
 
 ```swift
 var sequenceTask: Task<Void, Never>?
@@ -267,7 +269,7 @@ let allRetrievalResults = outputs.results(matching: StepType.retrieve)
 
 ## Error Handling
 
-If a sequence step fails and its `shouldEndParentTaskOnFailure` flag is `true`, or if a Transformer or Merger object fails, the sequence stops immediately and returns a Result `.failure` with an `ActionError.failed(partialResults:error:)` error containing the results of any steps that completed before the failure, as well as the specific Error which triggered the failure:
+If a sequence step fails, or if a Transformer or Merger object fails, the sequence stops immediately and returns a Result `.failure` with an `ActionError.failed(partialResults:error:)` error. It contains the results of the steps that ran, including the failing step's own result, as well as the specific Error which triggered the failure. A few cases return a different error: a group whose child fails returns `ActionError.cancelled(partialResults:)`, as described in [Child failure behavior](#child-failure-behavior), as does a branch's `.otherwise(.fail)` fallback, and a branch path's own transformer returns the Error it threw directly.
 
 ```swift
 let result = await destination.performActions(configuration: config)
@@ -276,10 +278,10 @@ switch result {
     case .success(let results):
         // ...
     case .failure(let error):
-        if case ActionError.failed(partialResults: let partial, error: let failureError) = error {
-            print("Sequence failed after \(partial.results.count) completed step(s) due to \(failureError).")
-            let completedSteps = partial.results.map { "\($0.origin)" }.joined(separator: ", ")
-            print("Completed: \(completedSteps)")
+        if case ActionError<ContentType>.failed(partialResults: let partial, error: let failureError) = error {
+            print("Sequence failed after running \(partial.results.count) step(s) due to \(failureError).")
+            let stepsRun = partial.results.map { "\($0.origin)" }.joined(separator: ", ")
+            print("Steps run: \(stepsRun)")
         }
 }
 ```

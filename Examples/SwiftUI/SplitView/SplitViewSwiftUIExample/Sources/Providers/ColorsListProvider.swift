@@ -20,15 +20,18 @@ struct ColorsListProvider: ViewDestinationProviding, AppDestinationTypes {
         
         let destination = Destination(destinationType: .colorsList, destinationConfigurations: destinationPresentations, navigationConfigurations: navigationPresentations, parentDestination: configuration.parentDestinationID)
 
-        let state = ColorsListState(destination: destination)
+        // the shades of the group selected in the sidebar
+        var colorGroup: ColorGroupViewModel?
+        if let contentType = configuration.contentType, case let .colorGroup(model) = contentType {
+            colorGroup = model
+        }
+
+        let state = ColorsListState(destination: destination, colorGroup: colorGroup)
 
         let listView = ColorsListView(destination: destination, state: state)
         destination.assignAssociatedView(view: listView)
 
-        let datasource = ColorsDatasource()
-        destination.assignInteractor(datasource, to: .colors)
-
-         return destination
+        return destination
         
     }
     

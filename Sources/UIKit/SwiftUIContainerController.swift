@@ -68,14 +68,26 @@ public final class SwiftUIContainerController<Content: SwiftUIHostedInterfacing>
     func setupUI() {
         self.attach(viewController: adapter.hostingController)
 
-        NSLayoutConstraint.activate([
-            adapter.hostingController.view.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
-            adapter.hostingController.view.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
-            adapter.hostingController.view.topAnchor.constraint(equalTo: self.view.topAnchor),
-            adapter.hostingController.view.bottomAnchor.constraint(equalTo: self.view.bottomAnchor)
-        ])
-        
-        adapter.hostingController.sizingOptions = .intrinsicContentSize
+        // The hosting controller's preferred content size follows the SwiftUI content, so that this controller is notified when the content's size changes.
+        adapter.hostingController.sizingOptions = [.intrinsicContentSize, .preferredContentSize]
+    }
+
+    // Xcode 27.0 has the same Swift version as Xcode 27.1, but its SDK lacks this iOS 27.1 property, so Xcode 27.0 isn't supported
+    #if compiler(>=6.4)
+    /// The hosting controller of the SwiftUI content determines the vertical bar behavior, so that the content can opt out of the vertical bar with the `toolbarVerticalBehavior(_:)` modifier.
+    @available(iOS 27.1, *)
+    public override var childForPreferredVerticalBarBehavior: UIViewController? {
+        adapter.hostingController
+    }
+    #endif
+
+    public override func preferredContentSizeDidChange(forChildContentContainer container: any UIContentContainer) {
+        super.preferredContentSizeDidChange(forChildContentContainer: container)
+
+        // When this controller is presented in a sheet with a fits content detent, the sheet is resized to fit the SwiftUI content's new size.
+        if container === adapter.hostingController {
+            destination().invalidateFitsContentDetent()
+        }
     }
 
     public func cleanupResources() {

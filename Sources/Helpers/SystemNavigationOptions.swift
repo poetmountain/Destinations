@@ -22,6 +22,9 @@ public struct SystemNavigationOptions {
     /// The identifier of the currently presented Destination.
     public var currentID: UUID?
     
+    /// Determines whether the `NavigationStack` has already removed the Destination from its path, such as from the system back button or the edge swipe gesture.
+    var isNavigationPathAlreadyUpdated: Bool = false
+    
     /// The initializer.
     /// - Parameters:
     ///   - targetID: The identifier of the target Destination.

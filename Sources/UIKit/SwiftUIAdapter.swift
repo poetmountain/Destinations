@@ -44,14 +44,6 @@ public final class SwiftUIAdapter<Content: ViewDestinationInterfacing>: SwiftUIA
     private func setupUI() {
         if let parent = parentController {
             parent.attach(viewController: hostingController)
-            hostingController.view.translatesAutoresizingMaskIntoConstraints = false
-            
-            NSLayoutConstraint.activate([
-                hostingController.view.topAnchor.constraint(equalTo: parent.view.topAnchor),
-                hostingController.view.bottomAnchor.constraint(equalTo: parent.view.bottomAnchor),
-                hostingController.view.leadingAnchor.constraint(equalTo: parent.view.leadingAnchor),
-                hostingController.view.trailingAnchor.constraint(equalTo: parent.view.trailingAnchor)
-            ])
         }
     }
     

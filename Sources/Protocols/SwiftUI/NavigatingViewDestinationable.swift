@@ -10,7 +10,7 @@
 import Foundation
 
 /// This protocol represents a type of Destination which manages a SwiftUI `NavigationStack`.
-@MainActor public protocol NavigatingViewDestinationable<DestinationType, ContentType, TabType>: GroupedViewDestinationable where ViewType: NavigatingDestinationInterfacing {
+@MainActor public protocol NavigatingViewDestinationable<DestinationType, ContentType, TabType>: GroupedViewDestinationable, NavigationPathRemovalHandling where ViewType: NavigatingDestinationInterfacing {
     
     /// Removes the current Destination and navigates to the previous Destination in the stack, if one exists.
     /// - Parameter previousPresentationID: An optional unique identifier of the previous Destination.
@@ -29,6 +29,9 @@ public extension NavigatingViewDestinationable {
     
     func addChild(childDestination: any Destinationable<DestinationType, ContentType, TabType>, shouldSetDestinationAsCurrent: Bool? = true, shouldAnimate: Bool? = true) {
         DestinationsSupport.logger.log("Adding child \(childDestination.type) to NavigationStack \(childDestination.id)", level: .verbose)
+        
+        // listen for the NavigationStack removing Destinations on its own, such as from the system back button or the edge swipe gesture
+        navigator()?.removalHandler = self
         
         navigator()?.addPathElement(item: childDestination.id, shouldAnimate: shouldAnimate)
         groupInternalState.childDestinations.append(childDestination)
@@ -53,6 +56,23 @@ public extension NavigatingViewDestinationable {
     
     func navigator() -> (any DestinationPathNavigating)? {
         return view?.destinationState.navigator
+    }
+    
+    /// Removes Destinations which the `NavigationStack` has already removed from its path, running the same back navigation process as ``ViewDestinationable/moveBackInNavigationStack()``.
+    /// - Parameter removedIDs: The identifiers of the removed path elements, in path order.
+    func handleNavigationStackRemovals(removedIDs: [UUID]) {
+        // go back one Destination at a time, starting with the deepest, so that the Flow's current Destination is always the one being removed
+        for (index, removedID) in removedIDs.enumerated().reversed() {
+            guard let childDestination = childForIdentifier(destinationIdentifier: removedID) as? any ViewDestinationable<DestinationType, ContentType, TabType> else { continue }
+            
+            DestinationsSupport.logger.log("NavigationStack removed \(childDestination.type) : \(childDestination.id)", level: .verbose)
+            
+            let targetID = (index > 0) ? removedIDs[safe: index-1] : (navigator()?.currentPathElement() ?? id)
+            var options = SystemNavigationOptions(targetID: targetID)
+            options.isNavigationPathAlreadyUpdated = true
+            
+            childDestination.performSystemNavigationAction(navigationType: .navigateBackInStack, options: options)
+        }
     }
     
     func removeAllChildren() {

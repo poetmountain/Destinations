@@ -10,7 +10,7 @@
 import UIKit
 
 /// A concrete Flow class designed to be used to manage Destinations flows within the UIKit framework. In most cases creating a custom Flow object is unnecessary, and this class can be used as-is in your UIKit-based app.
-public final class ControllerFlow<DestinationType: RoutableDestinations, TabType: TabTypeable, ContentType: ContentTypeable>: NSObject, ControllerFlowable, UITabBarControllerDelegate {
+public final class ControllerFlow<DestinationType: RoutableDestinations, TabType: TabTypeable, ContentType: ContentTypeable>: NSObject, ControllerFlowable, UITabBarControllerDelegate, UISplitViewControllerDelegate {
 
     /// An enum which defines all routable Destinations in the app.
     public typealias DestinationType = DestinationType
@@ -163,6 +163,11 @@ public final class ControllerFlow<DestinationType: RoutableDestinations, TabType
             if let tabController = newDestination.currentController() as? UITabBarController {
                 tabController.delegate = self
             }
+
+            // listen for the user navigating between the columns of a collapsed split view, unless the app is already handling the split view controller's delegate
+            if let splitViewController = newDestination.currentController() as? UISplitViewController, splitViewController.delegate == nil {
+                splitViewController.delegate = self
+            }
                         
             if let tabDestination, currentDestination != nil {
                 configuration.tabBarControllerDestination = tabDestination
@@ -260,6 +265,44 @@ public final class ControllerFlow<DestinationType: RoutableDestinations, TabType
             try? tabDestination.updateSelectedTab(type: tabType)
         }
 
+    }
+
+    /// UITabBarControllerDelegate delegate method
+    ///
+    /// This is only called for `UITab`-based tabs (iOS 18+), including when the user selects a tab in the sidebar.
+    @available(iOS 18.0, *)
+    public func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
+
+        guard let controller = tabBarController as? any TabBarControllerDestinationInterfacing, let tabDestination = controller.destination() as? any TabBarControllerDestinationable<DestinationType, ContentType, TabType>, let selectedController = selectedTab.viewController else { return }
+
+        if let tabType = tabDestination.tab(containing: selectedController), tabType != tabDestination.selectedTab.type {
+            try? tabDestination.updateSelectedTab(type: tabType)
+        }
+    }
+
+    // MARK: UISplitViewControllerDelegate methods
+
+    /// UISplitViewControllerDelegate delegate method
+    public func splitViewController(_ svc: UISplitViewController, willShow column: UISplitViewController.Column) {
+        splitViewDestination(for: svc)?.updateCurrentDestinationForVisibleColumn()
+    }
+
+    /// UISplitViewControllerDelegate delegate method
+    public func splitViewController(_ svc: UISplitViewController, willHide column: UISplitViewController.Column) {
+        splitViewDestination(for: svc)?.updateCurrentDestinationForVisibleColumn()
+    }
+
+    /// UISplitViewControllerDelegate delegate method
+    public func splitViewControllerDidCollapse(_ svc: UISplitViewController) {
+        splitViewDestination(for: svc)?.updateCurrentDestinationForVisibleColumn()
+    }
+
+    /// Returns the split view Destination associated with a `UISplitViewController`.
+    /// - Parameter splitViewController: The split view controller.
+    /// - Returns: A split view Destination, if one was found.
+    private func splitViewDestination(for splitViewController: UISplitViewController) -> (any SplitViewControllerDestinationable<DestinationType, ContentType, TabType>)? {
+        guard let controller = splitViewController as? any ControllerDestinationInterfacing else { return nil }
+        return controller.destination() as? any SplitViewControllerDestinationable<DestinationType, ContentType, TabType>
     }
     
 }

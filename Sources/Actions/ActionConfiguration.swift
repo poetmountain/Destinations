@@ -22,7 +22,11 @@ public struct ActionConfiguration<InteractorType: InteractorTypeable, ContentTyp
     public let shouldEndParentTaskOnFailure: Bool
     public let shouldSaveResult: Bool
 
-    /// An optional object that converts the Interactor's `Request.ResultData` into this step's `ContentType`, needed only when the two types differ. See ``ContentTransformable`` for more information.
+    /// An optional result transformer for an action sequence step whose assistant is ``InteractorAssistantType/custom(_:)``. If assigned, this transformer converts the Interactor's `Request.ResultData` into this step's `ContentType` in place of the custom assistant's own ``AsyncInteractorAssisting/resultTransformer`` property. Use it when one step needs a different transformation than the assistant's own.
+    ///
+    /// Custom assistants which overrides the ``AsyncInteractorAssisting/resolveAsyncRequest(destination:actionType:content:resultTransformer:)`` method should apply it with `ContentTransformerWrapper`'s `transform(result:)` method.
+    ///
+    /// For the built-in assistants, use the ``InteractorAssistantType/transformer(request:result:)`` assistant type to transform content types instead. See ``ContentTransformable`` for more information.
     public let resultTransformer: (any ContentTransformable<Interactor.Request.ResultData, ContentType>)?
 
     public init(interactorType: InteractorType, action: ActionType, assistant: InteractorAssistantType, identifier: (any ActionIdentifying)?, shouldEndParentTaskOnFailure: Bool? = nil, shouldSaveResult: Bool? = nil, resultTransformer: (any ContentTransformable<Interactor.Request.ResultData, ContentType>)? = nil) {
@@ -50,7 +54,7 @@ public struct ActionConfiguration<InteractorType: InteractorTypeable, ContentTyp
                     let message = String(format: template)
                     throw DestinationsError.missingInteractorType(message: message)
                 }
-                // .basicAsync casts the Interactor's raw result directly to ContentType, so it only works when the two types are the same, unless a resultTransformer is supplied to bridge them. Catch a mismatch here rather than letting it fail later, deep inside the step's actual request.
+                // .basicAsync casts the Interactor's raw result directly to ContentType, so it only works when the two types are the same, unless a resultTransformer is supplied to transform them. The mismatch is caught here rather than letting it fail later inside the step's actual request.
                 guard resultTransformer != nil || Interactor.Request.ResultData.self == ContentType.self else {
                     let template = DestinationsSupport.errorMessage(for: .unsupportedInteractorAssistantType(message: ""))
                     let message = String(format: template, "\(actionType)")
@@ -82,8 +86,7 @@ public struct ActionConfiguration<InteractorType: InteractorTypeable, ContentTyp
                         throw DestinationsError.unsupportedInteractorAssistantType(message: message)
                     }
                 } else {
-                    // No result transformer supplied: same ResultData/ContentType match requirement as .basicAsync,
-                    // unless this step's own `resultTransformer` will bridge them instead.
+                    // No result transformer supplied: same ResultData/ContentType match requirement as .basicAsync, unless this step's own `resultTransformer` will transform them instead
                     guard resultTransformer != nil || Interactor.Request.ResultData.self == ContentType.self else {
                         let template = DestinationsSupport.errorMessage(for: .unsupportedInteractorAssistantType(message: ""))
                         let message = String(format: template, "\(actionType)")

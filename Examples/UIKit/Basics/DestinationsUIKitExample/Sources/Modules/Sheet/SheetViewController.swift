@@ -9,41 +9,7 @@
 import UIKit
 import Destinations
 
-final class SheetViewController: UINavigationController, NavigationControllerDestinationInterfacing, DestinationTypes {
-    enum Events: EventTypeable {
-        
-        var rawValue: String {
-            ""
-        }
-    }
-
-    typealias EventType = Events
-    typealias InteractorType = AppInteractorType
-    typealias Destination = NavigationControllerDestination<SheetViewController, EventType, DestinationType, AppContentType, TabType, InteractorType>
-
-    var destinationState: NavigationDestinationInterfaceState<Destination>
-
-    init(destination: Destination, rootController: UIViewController) {
-        self.destinationState = NavigationDestinationInterfaceState(destination: destination)
-        super.init(rootViewController: rootController)
-    }
-    
-    required init?(coder aDecoder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-    
-    override func endAppearanceTransition() {
-        let destination = destination()
-        
-        if isBeingDismissed && !destination.isSystemNavigating() {
-            destination.performSystemNavigationAction(navigationType: .dismissSheet, options: SystemNavigationOptions(targetID: destination.id, parentID: destination.parentDestinationID()))
-         }
-         super.endAppearanceTransition()
-     }
-    
-}
-
-final class SheetContentViewController: UIViewController, ControllerDestinationInterfacing, DestinationTypes {
+final class SheetViewController: UIViewController, ControllerDestinationInterfacing, DestinationTypes {
     
 
     enum Events: EventTypeable {
@@ -55,7 +21,7 @@ final class SheetContentViewController: UIViewController, ControllerDestinationI
     typealias EventType = Events
     typealias InteractorType = AppInteractorType
     typealias PresentationConfiguration = DestinationPresentation<DestinationType, AppContentType, TabType>
-    typealias Destination = SheetViewController.Destination
+    typealias Destination = ControllerDestination<SheetViewController, EventType, DestinationType, AppContentType, TabType, InteractorType>
 
     var destinationState: DestinationInterfaceState<Destination>
 
@@ -131,30 +97,16 @@ final class SheetContentViewController: UIViewController, ControllerDestinationI
         button.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
-            button.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
-            button.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            button.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 30),
+            button.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 32)
         ])
        
     }
    
     func handleButtonTap() {
-        if let navigationController = navigationController as? SheetViewController {
-            let navDestination = navigationController.destination()
-            navDestination.performSystemNavigationAction(navigationType: .dismissSheet, options: SystemNavigationOptions(targetID: navDestination.id, parentID: navDestination.parentDestinationID()))
-        }
-
-       
+        destination().dismissSheet()
     }
-
-    override func endAppearanceTransition() {
-        let destination = destination()
-        
-        if isBeingDismissed && !destination.isSystemNavigating() {
-            destination.performSystemNavigationAction(navigationType: .dismissSheet, options: SystemNavigationOptions(targetID: destination.id, parentID: destination.parentDestinationID()))
-         }
-         super.endAppearanceTransition()
-     }
 
 }
 

@@ -24,8 +24,6 @@ struct AppSplitView: NavigationSplitViewDestinationInterfacing, DestinationTypes
         
     @State public var destinationState: DestinationInterfaceState<Destination>
 
-    @State private var columnVisibility: NavigationSplitViewVisibility = .doubleColumn
-    
     init(destination: Destination) {
         let state = DefaultDestinationState(destination: destination)
         self.destinationState = DestinationInterfaceState(destination: destination, state: state)
@@ -33,7 +31,7 @@ struct AppSplitView: NavigationSplitViewDestinationInterfacing, DestinationTypes
     
     var body: some View {
         VStack {
-            NavigationSplitView(columnVisibility: $columnVisibility) {
+            NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility) {
                 BindableContainerView(content: $destinationState.destination.currentSidebar)
             } content: {
                 BindableContainerView(content: $destinationState.destination.currentContent)

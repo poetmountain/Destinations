@@ -1,7 +1,7 @@
 {
   "name": "destinations",
   "displayName": "Destinations",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Guidance for building Swift app features with the Destinations framework.",
   "author": {
     "name": "Brett Walker"

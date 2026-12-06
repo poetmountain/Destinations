@@ -105,4 +105,17 @@ import UIKit
 
         XCTAssertEqual(swiftUINavDestination?.navigator()?.navigationPath.count, 1)
     }
+
+    #if compiler(>=6.4)
+    func test_vertical_bar_behavior_is_determined_by_hosted_SwiftUI_content() throws {
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Vertical bars require iOS 27.1") }
+
+        let container = SwiftUIContainerDestination<ColorNavView, ColorNavView.EventType, DestinationType, ContentType, TabType, InteractorType>(destinationType: .swiftUI, destinationConfigurations: nil, navigationConfigurations: nil)
+        let view = ColorNavView(destination: ColorNavView.Destination(destinationType: .colorNav), parentDestination: container)
+        let adapter = SwiftUIAdapter<ColorNavView>(content: { view })
+        let controller = SwiftUIContainerController<ColorNavView>(adapter: adapter)
+
+        XCTAssertTrue(controller.childForPreferredVerticalBarBehavior === adapter.hostingController, "Expected the hosting controller to determine the vertical bar behavior")
+    }
+    #endif
 }

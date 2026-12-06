@@ -54,7 +54,7 @@ A View/UIViewController never knows about other screens, datasources, or what an
 - State lives in state model properties, not View state. State models are `@Observable`.
 - Capture the state model weakly in View closures, e.g. a `Button` action sending `handleEvent`, except inside `List`/`ForEach` rows.
 - `InteractorConfiguration.assistantType`: default `.basicAsync`; use `.transformer(request:result:)` when request/result content types differ from the Destination's; reserve `.custom` for genuinely custom logic (e.g. consuming an `AsyncStream`).
-- `DestinationPresentation.assistantType` is a separate, simpler enum (`ActionAssistantType`): `.basic` normally, `.custom(assistant:)` only to pick a Destination type dynamically at runtime from event content.
+- `DestinationPresentation.assistantType` is a separate, simpler enum (`ActionAssistantType`): `.basic` normally, `.custom(_:)` only to pick a Destination type dynamically at runtime from event content.
 
 ## Where things go
 
@@ -68,7 +68,8 @@ A View/UIViewController never knows about other screens, datasources, or what an
 | Parallel requests merged into one result | `performActions` with an `ActionGroupConfiguration`, bound directly to an Event |
 | One-off Interactor call without an Event | `destination.interactor(for:)` |
 | Interactor content types differ from Destination's | `.transformer(request:result:)` assistant |
-| Dismiss a sheet | A few sheets: Done Event bound to `.sheet(type: .dismiss)` in the sheet's Provider. Many sheets (SwiftUI): one dynamic sheet Destination, with a dismissal closure passed in its content (see `references/presentations.md`) |
+| Dismiss a sheet | A few sheets: Done Event bound to `.sheet(type: .dismiss)` in the sheet's Provider. Many sheets (SwiftUI): one dynamic sheet Destination, with a dismissal closure passed in its content (see `references/presentations.md`). UIKit close button: `dismissSheet()` on a Destination inside the sheet, not a hand-rolled `performSystemNavigationAction` or `dismiss(animated:)` |
+| Sheet sized to its content | `.fitsContent` detent (SwiftUI) or `.fitsContent(in:)` (UIKit), not manual height measurement |
 | Pick a presentation route at runtime | `ActionAssistantType.custom` presentation assistant (see `references/presentations.md`) |
 | Initial content request | `prepareForAppearance(isVisible:)` on the state model |
 | Setup the Interactor itself needs (e.g. a camera capture session) | `configureInteractor(_:type:)` on the state model |
@@ -97,7 +98,7 @@ Narrative guides, fetched from GitHub when needed (they aren't bundled with this
 - Business logic, Interactor calls, or routing decisions in the View.
 - Using `onAppear`/`onDisappear` for setup/teardown instead of the state model lifecycle hooks.
 - Implementing `handleInteractorResult`/`handleAsyncInteractorResult` for new code instead of awaiting `performAction`.
-- Building a `.custom` Interactor assistant just to bridge mismatched content types.
+- Building a `.custom` Interactor assistant just to convert mismatched content types.
 - Putting business logic in a Destination subclass instead of the state model.
 
 ## Workflow for a new Destination

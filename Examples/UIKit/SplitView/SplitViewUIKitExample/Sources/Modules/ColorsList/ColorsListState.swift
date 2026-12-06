@@ -16,6 +16,9 @@ import Destinations
     typealias InteractorType = Destination.InteractorType
     typealias ContentType = Destination.ContentType
 
+    /// The name of the group of colors being shown.
+    var title: String { get }
+
     var items: [ColorViewModel] { get set }
 }
 
@@ -25,41 +28,19 @@ final class ColorsListState: ColorsListStateModeling {
 
     var destination: Destination?
 
+    let title: String
+
     var items: [ColorViewModel] = []
 
-    init(destination: Destination? = nil) {
+    init(destination: Destination? = nil, colorGroup: ColorGroupViewModel? = nil) {
         self.destination = destination
+        self.title = colorGroup?.name ?? ""
+        self.items = colorGroup?.colors ?? []
     }
 
     func handleEvent(_ type: EventType, content: ContentType? = nil) {
-
-        switch type {
-            case .color:
-                destination?.handleThrowable(closure: { [weak destination] in
-                    try destination?.performAction(for: type, content: content)
-                })
-
-            case .retrieveInitialColors:
-                break
-        }
-    }
-
-    func handleAsyncInteractorResult<Request>(result: Result<Request.ResultData, any Error>, for request: Request) async where Request : InteractorRequestConfiguring {
-        switch result {
-            case .success(let content):
-                if case .colors(model: let models) = content as? AppContentType {
-                    items = models
-                    destination?.controller?.updateItems(items: models)
-                }
-            case .failure(let error):
-                destination?.logError(error: error)
-        }
-    }
-
-    func prepareForPresentation() {
-        // load initial color models from datasource
         destination?.handleThrowable(closure: { [weak destination] in
-            try destination?.performAction(for: .retrieveInitialColors)
+            try destination?.performAction(for: type, content: content)
         })
     }
 }

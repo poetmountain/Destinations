@@ -119,6 +119,27 @@ import Destinations
         }
     }
     
+    func test_goBack_presentations_do_not_delay_completion_by_default() throws {
+        let startingPresentation = PresentationConfiguration(destinationType: .colorsList, presentationType: .replaceCurrent, assistantType: .basic)
+
+        let appFlow = ViewFlow(destinationProviders: [.colorsList: ColorsListProvider()], startingDestination: startingPresentation, routesToIgnore: [.splitView, .colorDetail, .tabBar(tabs: []), .home])
+        appFlow.start()
+
+        // the completion of a back navigation is already run when the navigation completes, so it shouldn't also run when the previous View disappears
+        let destination = try XCTUnwrap(appFlow.currentDestination as? ColorsListView.Destination)
+        let systemPresentation = try XCTUnwrap(destination.systemNavigationPresentation(for: .navigateBackInStack))
+        XCTAssertFalse(systemPresentation.shouldDelayCompletionActivation)
+
+        let goBackPresentation = PresentationConfiguration(presentationType: .navigationStack(type: .goBack), assistantType: .basic)
+        XCTAssertFalse(goBackPresentation.shouldDelayCompletionActivation)
+    }
+
+    func test_goBack_presentation_keeps_explicit_completion_delay() {
+        let presentation = PresentationConfiguration(presentationType: .navigationStack(type: .goBack), assistantType: .basic, shouldDelayCompletionActivation: true)
+
+        XCTAssertTrue(presentation.shouldDelayCompletionActivation)
+    }
+
     func test_buildInterfaceAction() {
         let startingType: RouteDestinationType = .colorsList
         let startingPresentation = PresentationConfiguration(destinationType: startingType, presentationType: .replaceCurrent, assistantType: .basic)

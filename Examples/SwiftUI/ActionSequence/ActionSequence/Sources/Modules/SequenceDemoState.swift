@@ -46,6 +46,14 @@ final class SequenceDemoState: StateModeling {
 
     }
 
+    /// Builds the ActionSequence: a group step that retrieves several images in parallel, and then a save
+    /// step which writes them all to disk.
+    ///
+    /// The group runs one retrieval action per image concurrently, and its RetrievedImagesMerger
+    /// merges the results into a single `images` value. That value flows through the output
+    /// conduit, whose transformer converts it into the file model content the save step expects.
+    ///
+    /// If the `shouldFilterImages` property is true, the branch then filters the images, otherwise skips.
     func retrieveAndSaveImages() {
         
         guard isRunningSequence == false else { return }
@@ -54,15 +62,6 @@ final class SequenceDemoState: StateModeling {
         statusMessage = "Running ActionSequence…"
         savedFileURLs = []
 
-        // Build the ActionSequence: a group step retrieves several images in parallel, then a save
-        // step writes them all to disk.
-        //
-        // The group runs one retrieval action per image concurrently, and its RetrievedImagesMerger
-        // merges the results into a single `images` value. That value flows through the output
-        // conduit, whose transformer converts it into the file model content the save step expects.
-        //
-        // If the `shouldFilterImages` property is true, the branch then filters the images, otherwise skips.
-                 
         // Here we're building an array of action sequences. Each one will retrieve an image and save it to disk.
         let retrieveImages: [any ActionConfiguring<InteractorType, ContentType>] = (0..<photoCount).map { counter in
             let retrieveImage = ActionConfiguration<InteractorType, ContentType, ImageRetrievalInteractor>(
@@ -82,7 +81,7 @@ final class SequenceDemoState: StateModeling {
                 .step(imageSaver, inputTransformer: ImageFileTransformer())
         }
 
-        // This is an ActionGroup whose actions are the image sequences we just built. These image retrievals will run in paralle and when complete, the `RetrievedImagesMerger` object will collate them into a content type containing an array of saved image URLs.
+        // This is an ActionGroup whose actions are the image sequences we just built. These image retrievals will run in parallel and when complete, the `RetrievedImagesMerger` object will collate them into a content type containing an array of saved image URLs.
         let imageRetrievals = ActionGroupConfiguration<InteractorType, ContentType>(
             actions: retrieveImages,
             merger: RetrievedImagesMerger(),
@@ -93,9 +92,8 @@ final class SequenceDemoState: StateModeling {
         let filterImages = ActionConfiguration<InteractorType, ContentType, ApplyImageFilterInteractor>(
             interactorType: .imageFilter,
             action: .filter,
-            assistant: .basicAsync,
-            identifier: SequenceStepType.filterImages,
-            resultTransformer: ApplyImageFilterResultTransformer())
+            assistant: .transformer(request: nil, result: ApplyImageFilterResultTransformer()),
+            identifier: SequenceStepType.filterImages)
         
         // And here's the parent sequence that will be performed, first running the group of image retrievals
         // and then branching on whether to filter them or not
@@ -112,11 +110,9 @@ final class SequenceDemoState: StateModeling {
             
             switch result {
                 case .success(let results):
-                    // In this example the last step will contain the saved URLs of all retrieved images, either provided by
-                    // the imageRetrievals group action or the filterImages branch action.
-                    // If you have a specific step you want the result for, you can use `results.last(identifier:)`.
-                    // Or if you have two branch actions that have the same output type you could give them the same
-                    // identifier and use `results(matching:)` to pull whichever one was run.
+                    // In this example the last step will contain the saved URLs of all retrieved images, either provided by the imageRetrievals group action or the filterImages branch action.
+                    //
+                    // If you have a specific step you want the result for, you can use `results.last(identifier:)`. Or if you have two branch actions that have the same output type you could give them the same identifier and use `results(matching:)` to pull whichever one was run.
                     if let groupAction = results.results.last {
 
                         switch groupAction.result {

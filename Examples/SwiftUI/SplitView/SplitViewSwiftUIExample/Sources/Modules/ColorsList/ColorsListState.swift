@@ -19,6 +19,9 @@ import Destinations
 
     var id: UUID { get }
 
+    /// The name of the group of colors being shown.
+    var title: String { get }
+
     var items: [ColorViewModel] { get set }
 
     var selectedItem: ColorViewModel.ID? { get set }
@@ -32,34 +35,21 @@ final class ColorsListState: ColorsListStateModeling {
 
     var destination: Destination?
 
+    let title: String
+
     var items: [ColorViewModel] = []
 
     var selectedItem: ColorViewModel.ID?
 
-    init(destination: Destination? = nil) {
+    init(destination: Destination? = nil, colorGroup: ColorGroupViewModel? = nil) {
         self.destination = destination
+        self.title = colorGroup?.name ?? ""
+        self.items = colorGroup?.colors ?? []
     }
 
     func handleEvent(_ type: EventType, content: ContentType? = nil) {
         destination?.handleThrowable(closure: { [weak destination] in
             try destination?.performAction(for: type, content: content)
-        })
-    }
-
-    func handleAsyncInteractorResult<Request>(result: Result<Request.ResultData, any Error>, for request: Request) async where Request : InteractorRequestConfiguring {
-        switch result {
-            case .success(let content):
-                if case .colors(models: let models) = content as? AppContentType {
-                    items = models
-                }
-            case .failure(let error):
-                DestinationsSupport.logger.log("error \(error.localizedDescription)", category: .error)
-        }
-    }
-
-    func prepareForPresentation() {
-        destination?.handleThrowable(closure: { [weak destination] in
-            try destination?.performAction(for: .retrieveInitialColors)
         })
     }
 }

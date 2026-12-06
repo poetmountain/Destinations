@@ -338,8 +338,12 @@ public extension ControllerFlowable {
                 if let parentID = configuration.parentDestinationID, let targetDestination = strongSelf.destination(for: parentID) as? any ControllerDestinationable<DestinationType, ContentType, TabType> {
                     strongSelf.updateCurrentDestination(destination: targetDestination)
                     
-                    if let navigationDestination = strongSelf.findNearestNavigatorInViewHierarchy(currentDestination: sheetDestination), let navController = navigationDestination.currentController() {
-                                                
+                    // A destination in a UINavigationController within the sheet is removed along with the sheet. The nearest navigator is only used when it is within the sheet, because when the sheet's content isn't contained in a UINavigationController, the nearest navigator is the one presenting the sheet, and those Destinations must remain in the Flow.
+                    if let sheetController = sheetDestination.currentController(),
+                       let navigationDestination = strongSelf.findNearestNavigatorInViewHierarchy(currentDestination: sheetDestination),
+                       let navController = navigationDestination.currentController(),
+                       navController.isContained(in: sheetController) {
+
                         var destinationsToRemove: [UUID] = []
                         for controller in navController.viewControllers {
                             if let controller = controller as? any DestinationInterfacing {
@@ -369,7 +373,7 @@ public extension ControllerFlowable {
 
             }
         }
-        
+
 
     }
     
@@ -428,6 +432,19 @@ public extension ControllerFlowable {
             }
         }
         
+        // subscribe to the visible Destination changing in a collapsed split view in order to update the current Destination, such as when the user goes back to a previous column
+        if let splitViewDestination = destination as? any SplitViewControllerDestinationable<DestinationType, ContentType, TabType> {
+            splitViewDestination.groupInternalState.visibleDestinationChangedClosure = { [weak self, weak splitViewDestination] destinationID in
+                guard let self, let splitViewDestination, let currentID = self.currentDestination?.id, destinationID != currentID, let visibleDestination = self.destination(for: destinationID) else { return }
+
+                // The current Destination is only updated when it's within the split view. Otherwise the user is in a Destination outside of it, such as a sheet presented over the split view, which shouldn't lose its focus when the split view collapses behind it.
+                let isCurrentInSplitView = currentID == splitViewDestination.id || splitViewDestination.column(destinationID: currentID) != nil || splitViewDestination.column(containing: currentID) != nil
+                guard isCurrentInSplitView else { return }
+
+                self.updateCurrentDestination(destination: visibleDestination)
+            }
+        }
+
         destination.buildInterfaceActions { [weak self] configuration in
             guard let strongSelf = self else { return }
             strongSelf.presentDestination(configuration: configuration)

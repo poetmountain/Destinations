@@ -58,6 +58,8 @@ final class ColorDetailViewController: UIViewController, ControllerDestinationIn
     init(destination: Destination, state: ColorDetailState) {
         self.destinationState = ColorDetailInterfaceState(destination: destination, state: state)
         super.init(nibName: nil, bundle: nil)
+        self.title = state.colorModel?.name
+
     }
     
     required init?(coder: NSCoder) {

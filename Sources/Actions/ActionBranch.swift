@@ -61,12 +61,9 @@ import Foundation
             return .failure(ActionError<ContentType>.cancelled(partialResults: sequenceOutputs))
         }
 
+        // When no path condition matches and there's no fallback path, the branch fails, passing along the results of the steps that ran before it. Use an `.otherwise(.skip)` path to continue the sequence instead.
         guard let matched = cases.first(where: { $0.condition.evaluate(content: content) }) else {
-            if content != nil {
-                return .success(sequenceOutputs)
-            } else {
-                return .failure(ActionError<ContentType>.cancelled(partialResults: sequenceOutputs))
-            }
+            return .failure(ActionError<ContentType>.cancelled(partialResults: sequenceOutputs))
         }
 
         let actionResult = await matched.action.perform(with: content, sequenceOutputs: sequenceOutputs)

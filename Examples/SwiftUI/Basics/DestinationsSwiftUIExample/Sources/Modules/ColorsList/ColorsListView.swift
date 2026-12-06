@@ -77,7 +77,6 @@ struct ColorsListView: NavigatingDestinationInterfacing, DestinationTypes {
         VStack {
             NavigationStack(path: $destinationState.navigator.navigationPath, root: {
                 VStack {
-                    Text("Colors List")
                     List(stateModel.items, selection: $destinationState.stateModel.selectedItem) { item in
                         ColorsListRow(item: item)
                     }
@@ -111,6 +110,8 @@ struct ColorsListView: NavigatingDestinationInterfacing, DestinationTypes {
                         buildView(for: destinationToBuild)
                     }
                 }
+                .navigationTitle("Colors List")
+                .navigationBarTitleDisplayMode(.inline)
 
             })
         }
@@ -122,9 +123,6 @@ struct ColorsListView: NavigatingDestinationInterfacing, DestinationTypes {
         destinationView(for: destinationToBuild)
         .id(destinationToBuild.id.uuidString)
         .onDestinationDisappear(destination: destinationToBuild, navigationDestination: destination())
-        .goBackButton {
-            backToPreviousDestination(currentDestination: destinationToBuild)
-        }
     }
 
 

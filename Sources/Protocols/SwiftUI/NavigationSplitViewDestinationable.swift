@@ -21,7 +21,7 @@ import SwiftUI
     ///
     /// Example:
     /// ```swift
-    /// NavigationSplitView(columnVisibility: $columnVisibility) {
+    /// NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility, preferredCompactColumn: destinationState.destination.preferredCompactColumn) {
     ///     BindableContainerView(content: $destinationState.destination.currentSidebar)
     /// } content: {
     ///     BindableContainerView(content: $destinationState.destination.currentContent)
@@ -37,7 +37,7 @@ import SwiftUI
     ///
     /// Example:
     /// ```swift
-    /// NavigationSplitView(columnVisibility: $columnVisibility) {
+    /// NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility, preferredCompactColumn: destinationState.destination.preferredCompactColumn) {
     ///     BindableContainerView(content: $destinationState.destination.currentSidebar)
     /// } content: {
     ///     BindableContainerView(content: $destinationState.destination.currentContent)
@@ -53,7 +53,7 @@ import SwiftUI
     ///
     /// Example:
     /// ```swift
-    /// NavigationSplitView(columnVisibility: $columnVisibility) {
+    /// NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility, preferredCompactColumn: destinationState.destination.preferredCompactColumn) {
     ///     BindableContainerView(content: $destinationState.destination.currentSidebar)
     /// } content: {
     ///     BindableContainerView(content: $destinationState.destination.currentContent)
@@ -63,13 +63,41 @@ import SwiftUI
     /// ```
     var currentDetail: ContainerView<AnyView> { get set }
 
+    /// A binding to the column shown when this Destination's associated `NavigationSplitView` is collapsed into a single column, such as on iPhone or on the outer display of iPhone Duo. Its value is updated when a Destination is presented in a column, so that the presented `View` becomes visible when the split view is collapsed.
+    ///
+    /// To implement this in your `View`, pass this binding to the `preferredCompactColumn` parameter of your `NavigationSplitView`. Without this, a Destination presented in a column that isn't visible while the split view is collapsed won't appear until the user navigates to that column.
+    ///
+    /// Example:
+    /// ```swift
+    /// NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility, preferredCompactColumn: destinationState.destination.preferredCompactColumn) {
+    ///     BindableContainerView(content: $destinationState.destination.currentSidebar)
+    /// } detail: {
+    ///     BindableContainerView(content: $destinationState.destination.currentDetail)
+    /// }
+    /// ```
+    var preferredCompactColumn: Binding<NavigationSplitViewColumn> { get }
+
+    /// A binding to the visibility of the leading columns of this Destination's associated `NavigationSplitView` when it isn't collapsed. You can use this property to control the visibility of the columns.
+    ///
+    /// To implement this in your `View`, pass this binding to the `columnVisibility` parameter of your `NavigationSplitView`. To change the visibility yourself, call ``updateColumnVisibility(visibility:)``.
+    ///
+    /// Example:
+    /// ```swift
+    /// NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility, preferredCompactColumn: destinationState.destination.preferredCompactColumn) {
+    ///     BindableContainerView(content: $destinationState.destination.currentSidebar)
+    /// } detail: {
+    ///     BindableContainerView(content: $destinationState.destination.currentDetail)
+    /// }
+    /// ```
+    var columnVisibility: Binding<NavigationSplitViewVisibility> { get }
+
     /// Presents a Destination in a `NavigationSplitView` column.
     ///
     /// - Note: This method will throw an error if the requested column is not found.
     /// - Parameters:
     ///   - destination: A SwiftUI-based Destination to be presented.
     ///   - column: The column to present this Destination in.
-    ///   - shouldUpdateSelectedColumn: Determines whether the column should become the current one.
+    ///   - shouldUpdateSelectedColumn: Determines whether the column should become the current one. When `true`, the column also becomes the ``preferredCompactColumn``, so that it's shown when the split view is collapsed.
     func presentDestination(destination: any ViewDestinationable<DestinationType, ContentType, TabType>, in column: NavigationSplitViewColumn, shouldUpdateSelectedColumn: Bool, presentationOptions: NavigationStackPresentationOptions?, removeDestinationFromFlowClosure: RemoveDestinationFromFlowClosure?)
     
     /// Returns a column type if it finds a Destination identifier which matches the root Destination for that column.
@@ -89,6 +117,13 @@ import SwiftUI
     /// - Returns: A Destination, if one was found.
     func rootDestination(for column: NavigationSplitViewColumn) -> (any ViewDestinationable<DestinationType, ContentType, TabType>)?
     
+    /// Updates the ``preferredCompactColumn`` property.
+    /// - Parameter column: The column to prefer.
+    func updatePreferredCompactColumn(column: NavigationSplitViewColumn)
+
+    /// Updates the ``columnVisibility`` property.
+    /// - Parameter visibility: The visibility of the split view's leading columns.
+    func updateColumnVisibility(visibility: NavigationSplitViewVisibility)
     
 }
 
@@ -102,14 +137,17 @@ public extension NavigationSplitViewDestinationable {
         
         if shouldUpdateSelectedColumn {
             groupInternalState.currentChildDestination = destination
+            // shows the column when the split view is collapsed, which has no effect when it's expanded. This doesn't use the binding, as setting it represents a column change from the user's navigation.
+            updatePreferredCompactColumn(column: column)
         }
         
-        // If the current Destination is a NavigationStack, add the presented Destination to it
-        // Otherwise replace the current View with the new one
+        // If the current Destination is a NavigationStack, add the presented Destination to it, otherwise replace the current View with the new one
+        var isPushedOntoNavigationStack = false
         if let navDestination = currentColumnDestination as? any NavigatingViewDestinationable<DestinationType, ContentType, TabType> {
             addChild(childDestination: destination)
             let shouldAnimate = presentationOptions?.shouldAnimate ?? true
             navDestination.addChild(childDestination: destination, shouldAnimate: shouldAnimate)
+            isPushedOntoNavigationStack = true
             
         } else if let currentColumnDestination {
             replaceChild(currentID: currentColumnDestination.id, with: destination, removeDestinationFromFlowClosure: removeDestinationFromFlowClosure)
@@ -119,15 +157,9 @@ public extension NavigationSplitViewDestinationable {
         
         destination.prepareForPresentation()
                 
-        switch column {
-            case .sidebar:
-                currentSidebar = ContainerView(view: AnyView(self.destinationView(for: destination)))
-            case .content:
-                currentContent = ContainerView(view: AnyView(self.destinationView(for: destination)))
-            case .detail:
-                currentDetail = ContainerView(view: AnyView(self.destinationView(for: destination)))
-            default:
-                break
+        // A Destination pushed onto the column's NavigationStack is shown by the stack, so the column keeps showing the stack
+        if !isPushedOntoNavigationStack {
+            updateCurrentColumn(column, for: destination)
         }
         
         if let navDestination = destination as? any NavigatingViewDestinationable<DestinationType, ContentType, TabType> {
@@ -139,7 +171,6 @@ public extension NavigationSplitViewDestinationable {
     func updateChildren() {
         updateColumnViews(columns: destinationIDsForColumns)
     }
-
     
     func replaceChild(currentID: UUID, with newDestination: any Destinationable<DestinationType, ContentType, TabType>, removeDestinationFromFlowClosure: RemoveDestinationFromFlowClosure? = nil) {
         guard let newDestination = newDestination as? any ViewDestinationable<DestinationType, ContentType, TabType> else {
@@ -173,16 +204,7 @@ public extension NavigationSplitViewDestinationable {
         
         groupInternalState.currentChildDestination = newDestination
         
-        switch currentColumn {
-            case .sidebar:
-                currentSidebar = ContainerView(view: AnyView(self.destinationView(for: newDestination)))
-            case .content:
-                currentContent = ContainerView(view: AnyView(self.destinationView(for: newDestination)))
-            case .detail:
-                currentDetail = ContainerView(view: AnyView(self.destinationView(for: newDestination)))
-            default:
-                break
-        }
+        updateCurrentColumn(currentColumn, for: newDestination)
         
         if let navDestination = newDestination as? any NavigatingViewDestinationable<DestinationType, ContentType, TabType> {
             registerNavigationClosures(for: navDestination)
@@ -224,6 +246,79 @@ public extension NavigationSplitViewDestinationable {
         
     }
     
+    /// Updates the `ContainerView` used for a column's `View`. This is used internally by Destinations.
+    ///
+    /// The container reports when the column disappears from a collapsed split view so that the current Destination can be kept in sync. When the column's `View` changes we need to wrap it in a new `ContainerView`.
+    /// - Parameters:
+    ///   - destination: The Destination whose `View` should be contained.
+    ///   - column: The column the `View` is shown in.
+    /// - Returns: A container for the `View`.
+    internal func updateColumnContainer(for destination: any ViewDestinationable<DestinationType, ContentType, TabType>, in column: NavigationSplitViewColumn) -> ContainerView<AnyView> {
+        var container = ContainerView(view: AnyView(self.destinationView(for: destination)))
+        container.disappearanceClosure = { [weak self] in
+            // SwiftUI can rebuild a column which is about to be shown, such as after a Destination is presented in it, so a column disappearing only means the user went back from it when it's no longer the column to show. Going back updates the preferred compact column to an earlier column before the column disappears.
+            guard let self, self.preferredCompactColumn.wrappedValue != column else { return }
+            self.groupInternalState.columnDisappearedClosure?(column)
+        }
+
+        return container
+    }
+
+    /// Returns the column whose root Destination is, or whose NavigationStack contains, the specified Destination. This is used internally by Destinations.
+    /// - Parameter destinationID: The identifier of the Destination to find.
+    /// - Returns: A split view column type, if the Destination was found in a column.
+    internal func column(containing destinationID: UUID) -> NavigationSplitViewColumn? {
+        for (column, rootID) in destinationIDsForColumns {
+            if rootID == destinationID {
+                return column
+            }
+            if let navDestination = childForIdentifier(destinationIdentifier: rootID) as? any NavigatingViewDestinationable<DestinationType, ContentType, TabType>, navDestination.childForIdentifier(destinationIdentifier: destinationID) != nil {
+                return column
+            }
+        }
+
+        return nil
+    }
+
+    /// Returns whether a column comes before another one in the split view's column order. This is used internally by Destinations.
+    /// - Parameters:
+    ///   - column: The column to check.
+    ///   - otherColumn: The column to compare with.
+    /// - Returns: Whether `column` comes before `otherColumn`.
+    internal func column(_ column: NavigationSplitViewColumn, isBefore otherColumn: NavigationSplitViewColumn) -> Bool {
+        let columnOrder: [NavigationSplitViewColumn] = [.sidebar, .content, .detail]
+        guard let index = columnOrder.firstIndex(of: column), let otherIndex = columnOrder.firstIndex(of: otherColumn) else { return false }
+
+        return index < otherIndex
+    }
+
+    /// Returns the column before the specified one, which is shown when the user goes back from it in a collapsed split view. This is used internally by Destinations.
+    /// - Parameter column: The column to go back from.
+    /// - Returns: The previous column which has a Destination, if there is one.
+    internal func column(before column: NavigationSplitViewColumn) -> NavigationSplitViewColumn? {
+        let columnOrder: [NavigationSplitViewColumn] = [.sidebar, .content, .detail]
+        guard let index = columnOrder.firstIndex(of: column) else { return nil }
+
+        return columnOrder[..<index].last(where: { destinationIDsForColumns[$0] != nil })
+    }
+    
+    /// Updates the specified column's current value with the supplied Destination.
+    /// - Parameters:
+    ///   - column: The column whose current column property should be updated.
+    ///   - destination: The Destination to assign to the current column property.
+    internal func updateCurrentColumn(_ column: NavigationSplitViewColumn, for destination: any ViewDestinationable<DestinationType, ContentType, TabType>) {
+        switch column {
+            case .sidebar:
+                currentSidebar = updateColumnContainer(for: destination, in: .sidebar)
+            case .content:
+                currentContent = updateColumnContainer(for: destination, in: .content)
+            case .detail:
+                currentDetail = updateColumnContainer(for: destination, in: .detail)
+            default:
+                break
+        }
+    }
+
     /// A `ViewBuilder` method that returns a strongly-typed `View` associated with the specified Destiantion.
     /// - Parameter destination: The Destination whose `View` should be returned.
     /// - Returns: A strongly-typed `View` associated with the specified Destination.
@@ -260,18 +355,9 @@ public extension NavigationSplitViewDestinationable {
     ///   - column: The type of column to update.
     internal func updateSplitView(destination: any ViewDestinationable<DestinationType, ContentType, TabType>, for column: NavigationSplitViewColumn) {
 
-        self.destinationIDsForColumns[column] = destination.id
+        destinationIDsForColumns[column] = destination.id
 
-        switch column {
-            case .sidebar:
-                currentSidebar = ContainerView(view: AnyView(self.destinationView(for: destination)))
-            case .content:
-                currentContent = ContainerView(view: AnyView(self.destinationView(for: destination)))
-            case .detail:
-                currentDetail = ContainerView(view: AnyView(self.destinationView(for: destination)))
-            default:
-                break
-        }
+        updateCurrentColumn(column, for: destination)
     }
 }
 

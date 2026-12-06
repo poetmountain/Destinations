@@ -239,8 +239,7 @@ final class PillButton: UIControl {
            backgroundView.layer.cornerRadius = frame.size.height / 2
        }
        
-       // update accessibility concerns
-        self.accessibilityFrame = backgroundView.frame
+       // update accessibility concerns. The accessibility frame isn't set here because it's in screen coordinates, and UIKit derives it from the button's frame.
         if let text = titleLabel?.text, !text.isEmpty {
            self.accessibilityLabel = text
        }

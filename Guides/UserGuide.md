@@ -15,7 +15,7 @@ There's a few main conceptual types in Destinations:
 
  Flows manage the creation, appearance, and removal of Destinations as a user navigates through the app. They are the single source of truth for what Destinations currently exist in the ecosystem. Typically you don't interact with them directly after they've been configured. You should almost always use either the `ViewFlow` or `ControllerFlow` classes for SwiftUI and UIKit apps respectively.
 
-When creating a Flow object you supply it with a starting Destination, along with a list of Providers which can build all the supported Destination types. All Destination user interfaces which are presented will be attached from this starting Destination's interface. In the UI where you want to attach the Flow to (generally you want to do so at the root of your app's UI hierarchy), you can call `startingDestinationView()` on a `ViewFlow` (for SwiftUI apps) or `assignRoot(rootController: <some UIController>)` on a `ControllerFlow` (for UIKit apps) to attach the Flow's UI hierarchy to the app's interface.
+When creating a Flow object you supply it with a starting Destination, along with a list of Providers which can build all the supported Destination types. All Destination user interfaces which are presented will be attached from this starting Destination's interface. In the UI where you want to attach the Flow to (generally you want to do so at the root of your app's UI hierarchy), you can call `startingDestinationView()` on a `ViewFlow` (for SwiftUI apps) or `assignBaseController(_:)` on a `ControllerFlow` (for UIKit apps) to attach the Flow's UI hierarchy to the app's interface.
 
 This SwiftUI app sketch shows how simple it is to add a Flow object. Just assign to the Flow object the Providers for the Destination types you want to support, as well as providing the starting Destination, and then attach the Flow's interface root to the app's UI. Please see the example projects for full implementations.
 ```swift
@@ -35,7 +35,7 @@ func buildAppFlow() -> ViewFlow<DestinationType, TabType, ContentType> {
     let providers: [DestinationType: any ViewDestinationProviding] = [
         .home: homeProvider, 
         .notes: notesProvider, 
-        .tabBar: tabsProvider
+        .tabBar(tabs: startingTabs): tabsProvider
     ]
     
     return ViewFlow<DestinationType, TabType, ContentType>(destinationProviders: providers, startingDestination: startingDestination)
@@ -66,7 +66,7 @@ A Provider is responsible for providing a specific Destination to the Flow objec
 
 There are two dictionaries in a Provider – `presentationsData` and `interactorsData` – which pair configuration objects with event types and are used to configure a Destination with the interface presentations and Interactor actions it supports. 
 
-Here's a simple example that creates a ViewDestination and NotesView, assigns a a state model to the view and a datasource to the Destination that will supply Note models to the UI. Note that `Destination` in this example is a typealias to NotesView.Destination which would be defined on the Provider. NotesView's `Destination` typealias actually points the definition in its `DestinationStateable` object. This object should be the source of truth for the Destination class type being used.
+Here's a simple example that creates a ViewDestination and NotesView, assigns a state model to the view and a datasource to the Destination that will supply Note models to the UI. Note that `Destination` in this example is a typealias to NotesView.Destination which would be defined on the Provider. NotesView's `Destination` typealias actually points the definition in its `DestinationStateable` object. This object should be the source of truth for the Destination class type being used.
 ```swift
 public func buildDestination(destinationPresentations: AppDestinationConfigurations<Destination.EventType, Destination.DestinationType, Destination.ContentType, Destination.TabType>?, navigationPresentations: AppDestinationConfigurations<SystemNavigationType, DestinationType, ContentType, TabType>?, configuration: DestinationPresentation<DestinationType, ContentType, TabType>, appFlow: some ViewFlowable<DestinationType, ContentType, TabType>) -> Destination? {
 
@@ -130,39 +130,44 @@ init(destination: Destination, state: NotesState) {
 
 * `ControllerDestination` can be used to represent most `UIViewController`s in your UIKit apps. 
 * `NavigationControllerDestination` can be used as a Destination for a `UINavigationController` class. 
-* `TabBarControllerDestination` can be used as a Destination for a `UITabBarController` class. In the associated `UITabBarController` class which conforms to the `TabBarControllerDestinationInterfacing` protocol, you should implement the `customizeTabItem(for:controller:)` method. This method passes the tab's `TabType` value you supply, along with the `UIViewController` whose `tabBarItem` should be configured for that tab.
-* `SwiftUIContainerDestination` can be used as a Destination for a `SwiftUIContainerController`, which allows you to host SwiftUI content within UIKit via `UIHostingController` instance. The SwiftUI content is managed by a separate `ViewFlow` contained within the `SwiftUIContainerDestination`, and Destination presentation requests for new `View`s can even be sent from UIKit-based Destinations.
+* `TabBarControllerDestination` can be used as a Destination for a `UITabBarController` class. In the associated `UITabBarController` class which conforms to the `TabBarControllerDestinationInterfacing` protocol, you should implement the `customizeTabItem(for:controller:)` method. This method passes the tab's `TabType` value you supply, along with the `UIViewController` whose `tabBarItem` should be configured for that tab. On iOS 18 and later you can instead use `UITab` objects, which allow the tab bar to display as a sidebar. See [Tab bar sidebars](#tab-bar-sidebars).
+* `SwiftUIContainerDestination` can be used as a Destination for a `SwiftUIContainerController`, which allows you to host SwiftUI content within UIKit via `UIHostingController` instance. The SwiftUI content is managed by a separate `ViewFlow` contained within the `SwiftUIContainerDestination`, and Destination presentation requests for new `View`s can even be sent from UIKit-based Destinations. On iOS 27.1 and later, the hosted SwiftUI content determines whether the system's vertical bar is used, so it can opt out with the `toolbarVerticalBehavior(_:)` modifier.
 
 ### SwiftUI
 
 * `ViewDestination` can be used to represent most`View`s in your SwiftUI apps.
-* `NavigationViewDestination` can be used as a Destination for a `View` which contains a `NavigationStack`. For the associated `View`, conform to the `NavigatingDestinationInterfacing` protocol and assign a `DestinationNavigator` to a `navigator` State property, which will handle `navigationPath` updates.
+* `NavigationViewDestination` can be used as a Destination for a `View` which contains a `NavigationStack`. For the associated `View`, conform to the `NavigatingDestinationInterfacing` protocol. Its interface state object conforms to `NavigationDestinationStateable` and holds a `DestinationNavigator` in its `navigator` property, which handles `navigationPath` updates. You can use the included `NavigationDestinationInterfaceState` class, or your own class as shown in [State Model](#state-model). Bind the navigator's path to the `NavigationStack`, which also keeps Destinations in sync with system back navigation.
 
 ```swift
-@State public var navigator: any DestinationPathNavigating = DestinationNavigator()
-
-NavigationStack(path: $navigator.navigationPath, root: {
+NavigationStack(path: $destinationState.navigator.navigationPath, root: {
 ...
-}
+})
 ```
 
 * `TabViewDestination` can be used as a Destination for a `View` which contains a `TabView`.
-For the associated `View`, conform to the `TabBarViewDestinationInterfacing` protocol, bind the `TabViewDestination`'s `selectedTab` property to the `TabView`'s `selection` parameter, and use its `activeTabs` property to create the tabs. This is an array of `TabModel` objects which contains a `type` property you supply and can use to configure the tabs.
+For the associated `View`, conform to the `TabBarViewDestinationInterfacing` protocol, bind the `TabViewDestination`'s `selectedTab` property to the `TabView`'s `selection` parameter, and use its `activeTabs` property to create the tabs. This is an array of `TabModel` objects which contains a `type` property you supply and can use to configure the tabs. To display the tabs as a sidebar, see [Tab bar sidebars](#tab-bar-sidebars).
 
 ```swift
 TabView(selection: $destinationState.destination.selectedTab) {
-    ForEach($destinationState.destination.activeTabs, id: \.self) { tab in
-        buildView(for: tab.wrappedValue)
-        .tag(tab.wrappedValue.type.tabName)
+    ForEach(destinationState.destination.activeTabs, id: \.self) { tab in
+        buildView(for: tab)
+        .tag(tab)
         .tabItem {
-        	Label(tab.wrappedValue.type.tabName, systemImage: tab.wrappedValue.type.imageName)
+            Label(tab.type.tabName, systemImage: tab.type.imageName)
         }
     }
 }
 ```
 
 ### ViewModifiers
-* `BackNavigationModifier` adds a custom back button for `View`s which hold `NavigationStack`s, used in conjunction with a `NavigatingViewDestinationable`-conforming Destination and its `NavigatingDestinationInterfacing`-conforming `View`. 
+* `DestinationDisappearModifier` handles the removal of a Destination from the Destinations ecosystem when its associated `View` disappears from a `NavigationStack`. Apply it to every `View` pushed onto a `NavigationStack`.
+
+```swift
+// Used when building a navigation View in a ViewBuilder. Creates a DestinationDisappearModifier.
+.onDestinationDisappear(destination: destinationToBuild, navigationDestination: destination())
+```
+
+* `BackNavigationModifier` adds an optional custom back button for `View`s which hold `NavigationStack`s, used in conjunction with a `NavigatingViewDestinationable`-conforming Destination and its `NavigatingDestinationInterfacing`-conforming `View`. You don't need it for standard back navigation, because Destinations tracks the system back button and gestures automatically (see [System navigation](#system-navigation)). Use it when you want a custom back button appearance or action. Note that because it hides the system back button, it also disables the system's swipe-back gestures and the back button's history menu for that `View`.
 
 ```swift
 // Used when building a navigation View in a ViewBuilder. Creates a BackNavigationModifier.
@@ -171,13 +176,6 @@ TabView(selection: $destinationState.destination.selectedTab) {
 	backToPreviousDestination(currentDestination: destinationToBuild)
 }
 ```
- 
-* `DestinationDisappearModifier` handles the removal of a Destination from the Destinations ecosystem when its associated `View` disappears from a `NavigationStack`.
-
-```swift
-// Used when building a navigation View in a ViewBuilder. Creates a DestinationDisappearModifier.
-.onDestinationDisappear(destination: destinationToBuild, navigationDestination: destination())
-```
 
 * `SheetPresenter` manages the presentation of SwiftUI sheets. Used in conjunction with `SheetPresentation`, this `ViewModifier` automatically enables the presentations of Destinations in sheets which are presented from the Destination this modifier is applied to. Views which support sheet presentations should implement the `SheetPresenting` protocol on their state model. See the basic SwiftUI example project for an example of sheet support.
 
@@ -185,6 +183,210 @@ TabView(selection: $destinationState.destination.selectedTab) {
 // Used on the View's body. Creates a SheetPresenter ViewModifier.
 .destinationSheet(presentation: stateModel.sheetPresentation)
 ```
+
+### Sheet sizing
+
+Sheets can size themselves to fit their content, follow their content's height as it changes, and still be expanded to other detents.
+
+**SwiftUI**
+
+Include the `.fitsContent` detent in the `presentationDetents` of a `ViewSheetPresentationOptions` model. Use `contentAlignment` to position the content when the sheet is larger than it, such as when it's expanded to `.large`.
+
+```swift
+var options = ViewSheetPresentationOptions(presentationDetents: [.fitsContent, .large], contentAlignment: .top)
+let presentation = DestinationPresentation<DestinationType, ContentType, TabType>(
+    destinationType: .details,
+    presentationType: .sheet(type: .present, options: SheetPresentationOptions(swiftUI: options)),
+    assistantType: .basic)
+```
+
+Some container Views like `NavigationStack`, `List`, `Form`, and `TabView` don't report a natural height, so a sheet containing one falls back to a `.medium` detent unless the View is given a height. See the `.fitsContent` documentation for how to measure a `NavigationStack`'s content.
+
+To track and change the sheet's selected detent, provide an `initialDetent`, which must be one of the `presentationDetents`. The presenting state model can read and set `sheetPresentation.selectedDetent`, and Views inside the sheet can use the `destinationSheetSelectedDetent` environment value.
+
+```swift
+// In the sheet's View
+@Environment(\.destinationSheetSelectedDetent) private var selectedDetent
+
+Button("Expand") {
+    selectedDetent?.wrappedValue = .large
+}
+```
+
+When the sheet's own state model should choose the detent, for example based on the result of a network request, give the state model a property for the detent it wants and sync it with the environment value in both directions:
+
+```swift
+.onChange(of: stateModel.preferredDetent) { _, detent in
+    selectedDetent?.wrappedValue = detent
+}
+.onChange(of: selectedDetent?.wrappedValue, initial: true) { _, detent in
+    stateModel.preferredDetent = detent
+}
+```
+
+On iOS 18 and later, you can also set a sheet's `PresentationSizing`, such as `.page`, `.form`, or `.fitted`, with the `presentationSizing` parameter of the `ViewSheetPresentationOptions` initializer. Sizings modified with `fitted(horizontal:vertical:)` or `sticky(horizontal:vertical:)`, and custom sizings, are also supported. Presentation sizing affects sheets in regular size classes, such as on iPad. It can be combined with detents, for example `.fitted` sizing with a `.fitsContent` detent sizes an iPad sheet to its content's width and height.
+
+```swift
+if #available(iOS 18.0, *) {
+    options = ViewSheetPresentationOptions(presentationDetents: [.fitsContent, .large], presentationSizing: .fitted)
+}
+```
+
+On iOS 27 and later, you can also set where a sheet is placed within the presenting view with the `presentationPlacement` parameter, using a `PresentationPlacement` such as `.leading`, `.center`, or `.trailing`. It can be used on its own or together with `presentationSizing`. Like presentation sizing, placement affects sheets in regular size classes, such as on iPad.
+
+```swift
+if #available(iOS 27.0, *) {
+    options = ViewSheetPresentationOptions(presentationDetents: [.fitsContent, .large], presentationSizing: .fitted, presentationPlacement: .trailing)
+}
+```
+
+**UIKit**
+
+Create a `fitsContent(in:)` detent in the `configurationClosure` of a `ControllerSheetPresentationOptions` model. UIKit sheets require their detents to be ordered from smallest to largest.
+
+```swift
+let options = ControllerSheetPresentationOptions(configurationClosure: { sheet in
+    sheet.detents = [.fitsContent(in: sheet), .large()]
+})
+```
+
+The sheet's height comes from its view controller's `preferredContentSize` or from its Auto Layout constraints. Destinations handles SwiftUI content presented in a `SwiftUIContainerController` as well, resizing the UIKit sheet automatically when its size changes. For other specialized content that does not report a natural height, call `invalidateFitsContentDetent()` on the content's Destination after its height changes:
+
+```swift
+destination().invalidateFitsContentDetent()
+```
+
+### Popovers
+
+In UIKit, a Destination can be presented in a popover by setting the `presentationStyle` of a `ControllerSheetPresentationOptions` model to `.popover`. The popover's anchor should be set in the model's `popoverConfigurationClosure`, along with the popover presentation controller's `sourceView`, `sourceItem`, or `barButtonItem` properties. The closure also receives the presenting controller, which you can use to find the anchor view.
+
+```swift
+let options = ControllerSheetPresentationOptions(presentationStyle: .popover, popoverConfigurationClosure: { popover, presentingController in
+    popover.sourceItem = presentingController.navigationItem.rightBarButtonItem
+})
+let presentation = DestinationPresentation<DestinationType, ContentType, TabType>(
+    destinationType: .colorPicker,
+    presentationType: .sheet(type: .present, options: SheetPresentationOptions(uiKit: options)),
+    assistantType: .basic)
+```
+
+* If no anchor is set, Destinations centers the popover over the presenting controller's view without an arrow and logs a warning, rather than letting UIKit throw an exception.
+* If the closure doesn't set the popover's `backgroundColor`, Destinations sets it to that of the presented controller's view so that the popover's arrow matches its content.
+* As with sheets, Destinations removes a popover's Destination from the Flow when the user dismisses it, including when it has adapted to a sheet that the user swipes away. If you assign your own delegate to the popover presentation controller in the closure, call `performSystemNavigationAction(navigationType: .dismissSheet, options:)` on the popover's Destination when the user dismisses it.
+
+### System navigation
+
+When a user initiates a system navigation action, such as the system back button, back swipe gesture, or a sheet dismissal, Destinations handles these automatically, keeping its state in sync with the UI stack without any extra code in your app.
+
+**SwiftUI**
+* When a `NavigationStack` pops Views on its own, whether from the system back button, the edge swipe and content swipe gestures, or the back button's history menu, Destinations removes the popped Destinations from the Flow and updates the current Destination, using the same process as `moveBackInNavigationStack()`. This works as long as the `NavigationStack`'s path is bound to the navigator, as in `NavigationStack(path: $destinationState.navigator.navigationPath)`.
+* Sheets the user dismisses, such as with a swipe or tapping the background, are handled by `SheetPresenter`.
+
+**UIKit**
+* For `UINavigationController`s managed by a `NavigationControllerDestination`, Destinations stays in sync with pops from the system back button, the edge swipe and content swipe gestures, and the back button's history menu, including pops of several screens at once. Destinations updates its state when the pop transition finishes. An edge swipe the user cancels leaves its state unchanged. Note that Destinations acts as the delegate for these navigation controllers, so their `delegate` should not be reassigned if you wish the controller to participate as a navigation stack in the Destinations ecosystem.
+* Sheets presented by Destinations are removed from the Flow when the user dismisses them with a system navigation action, such as with a swipe, so you don't have to do anything to handle them. Destinations does respect your own delegate implementation to the sheet's presentation controller (i.e. a `ControllerSheetPresentationOptions` configuration closure). If you implement your own delegate, you should call `performSystemNavigationAction(navigationType: .dismissSheet, options:)` on the sheet's Destination when the user dismisses the sheet.
+* To dismiss a sheet from a button inside the sheet, simply call `dismissSheet()` on a Destination within the sheet's view hierarchy. You can also use a `.sheet(type: .dismiss)` presentation. However, avoid calling `dismiss(animated:)` on the sheet's controller directly, as UIKit doesn't report programmatic dismissals to the sheet's presentation controller delegate and Destinations wouldn't get the update.
+
+```swift
+// A close button in the sheet
+destination().dismissSheet()
+```
+
+### Split View collapsing
+
+A split view collapses into a single column in compact widths, such as on iPhone or on the outer display of iPhone Duo. When a Destination is presented in a column of a collapsed split view, Destinations shows that column so the presented Destination is visible.
+
+**SwiftUI**
+* When setting up the `NavigationSplitView`, pass the split view Destination's `preferredCompactColumn` binding to the `preferredCompactColumn` parameter. Its value is updated when a Destination is presented in a column. To change it programmatically, call `updatePreferredCompactColumn(column:)` on the Destination.
+* Pass the split view Destination's `columnVisibility` binding to your `NavigationSplitView`'s `columnVisibility` parameter. It is updated when the user shows or hides columns, and its initial value can be set with the `columnVisibility` parameter of `NavigationSplitViewDestination`'s initializer. To change it yourself, call `updateColumnVisibility(visibility:)` on the Destination.
+* The default column shown when the split view first collapses is the sidebar. This can be changed with the `preferredCompactColumn` parameter of `NavigationSplitViewDestination`'s initializer.
+* Destinations stays in sync when the user navigates back between the columns of a collapsed split view, including columns which contain a `NavigationStack`. To do this, each column's content must be displayed with a `BindableContainerView`, as in the example below.
+* Destinations keeps `NavigationSplitView`'s default behavior when the split view collapses, such as when iPhone Duo closes: the split view keeps showing the column the user was viewing. If your app needs different behavior, such as always showing the detail column in compact widths, call `updatePreferredCompactColumn(column:)` on the split view Destination with the column to show. For example, call it when the `horizontalSizeClass` environment value changes to `.compact`.
+
+```swift
+NavigationSplitView(columnVisibility: destinationState.destination.columnVisibility, preferredCompactColumn: destinationState.destination.preferredCompactColumn) {
+    BindableContainerView(content: $destinationState.destination.currentSidebar)
+} detail: {
+    BindableContainerView(content: $destinationState.destination.currentDetail)
+}
+```
+
+**UIKit**
+* No changes to your app are needed. When a `UISplitViewController` is collapsed, Destinations calls its `show(_:)` method with the column a Destination is presented in.
+* Destinations stays in sync when the user navigates between the columns of a collapsed split view, such as going back to the primary column with the system back button. To do this, `ControllerFlow` becomes the `UISplitViewController`'s delegate when the split view Destination is presented, unless your app has already assigned one. If your app uses its own delegate, call `updateCurrentDestinationForVisibleColumn()` on the split view Destination from the delegate's `splitViewController(_:willShow:)`, `splitViewController(_:willHide:)`, and `splitViewControllerDidCollapse(_:)` methods to keep Destinations in sync.
+
+```swift
+func splitViewController(_ svc: UISplitViewController, willHide column: UISplitViewController.Column) {
+    (svc as? any SplitViewControllerDestinationInterfacing)?.destination().updateCurrentDestinationForVisibleColumn()
+}
+```
+
+* Destinations keeps `UISplitViewController`'s default behavior when it collapses. To choose which column is shown, implement `splitViewController(_:topColumnForCollapsingToProposedTopColumn:)` in your split view controller's delegate.
+
+### Tab bar sidebars
+
+On iOS 18 and later, tab bars can display their tabs as a sidebar, such as on iPad or on the inner display of iPhone Duo. Destinations keeps the selected tab in sync whether the user selects a tab in the tab bar or the sidebar.
+
+**SwiftUI**
+
+Build the tabs with `Tab(_:systemImage:value:)`, passing each `TabModel` from the `TabViewDestination`'s `activeTabs` as the tab's value, and apply the `.sidebarAdaptable` tab view style. On iPhone the tab bar is shown by default, so on iOS 27 and later also apply `defaultTabBarPlacement(.sidebar)`, which lets the sidebar display when there's room for it, such as on the inner display of iPhone Duo. Because `Tab` requires iOS 18 and `defaultTabBarPlacement(_:)` requires iOS 27, an app supporting earlier versions should check availability, as in this example. The `#if compiler(>=6.4)` check lets the app keep building with Xcode versions earlier than 27.
+
+```swift
+// requires iOS 18
+TabView(selection: $destinationState.destination.selectedTab) {
+    ForEach(destinationState.destination.activeTabs, id: \.self) { tab in
+        Tab(tab.type.tabName, systemImage: tab.type.imageName, value: tab) {
+            buildView(for: tab)
+        }
+    }
+}
+.tabViewStyle(.sidebarAdaptable)
+.modifier(SidebarTabBarPlacementModifier())
+
+struct SidebarTabBarPlacementModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            content.defaultTabBarPlacement(.sidebar)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+```
+
+If your app needs to support iOS 17, keep using `TabView` built with `tabItem(_:)`, and tag each tab with its `TabModel` so that it matches the `selectedTab` binding.
+
+**UIKit**
+
+On iOS 18 and later, a `UITabBarController` can display its tabs as a sidebar, such as on iPad or on the inner display of iPhone Duo. This requires tabs to be `UITab` objects rather than view controllers with tab bar items. To use them, implement `customizeTab(for:controller:)` in your `TabBarControllerDestinationInterfacing` controller and return a `UITab` for each tab. Its `viewControllerProvider` must return the supplied controller, and each tab's `identifier` must be unique. To show the sidebar, set the controller's `mode` to `.tabSidebar`. On iPhone the tab bar is shown by default, so on iOS 27 and later also set `sidebar.preferredPlacement` to `.sidebar`, which lets the sidebar display when there's room for it, such as on the inner display of iPhone Duo.
+
+```swift
+init(destination: Destination) {
+    self.destinationState = DestinationInterfaceState(destination: destination)
+    super.init(nibName: nil, bundle: nil)
+
+    if #available(iOS 18.0, *) {
+        mode = .tabSidebar
+    }
+    #if compiler(>=6.4)
+    if #available(iOS 27.0, *) {
+        sidebar.preferredPlacement = .sidebar
+    }
+    #endif
+}
+
+@available(iOS 18.0, *)
+func customizeTab(for tab: AppTabType, controller: UIViewController) -> UITab? {
+    return UITab(title: tab.tabName, image: UIImage(systemName: tab.imageName), identifier: tab.rawValue) { _ in controller }
+}
+```
+
+* When `customizeTab(for:controller:)` returns `UITab` objects, `customizeTabItem(for:controller:)` isn't called. Set each tab's title, image, and badge on its `UITab`, because changes to a controller's `tabBarItem` aren't shown. Keep implementing `customizeTabItem(for:controller:)` if your app needs to support iOS 17, where `UITab` isn't available.
+* The default implementation of `customizeTab(for:controller:)` returns `nil`, which keeps the tabs based on view controllers.
 
 ## State Model
 
@@ -209,26 +411,29 @@ final class NotesState: StateModeling {
     var selectedItem: Note.ID?
 
     init(destination: Destination? = nil) {
-       self.destination = destination
-    }
+       self.destination = destination
+    }
 
     func handleEvent(_ type: EventType, content: ContentType?) {
 
-        switch type {
-            case .nextButtonTapped:
-                Task { [weak destination] in
-                    let apiRequest = APIRequest(.item(.get), id: 12345)
-                    let result = await destination?.performAction(for: type, content: apiRequest)
-                    
-                    switch result {
-                        case .success(let response):
-                            ...
-                        case .failure(let error):
-                            ...
+        switch type {
+            case .nextButtonTapped:
+                Task { [weak destination] in
+                    // the content is a case of the Destination's ContentType, which the Interactor's assistant turns into a request
+                    let result = await destination?.performAction(for: type, content: .noteRequest(id: 12345))
+                    
+                    switch result {
+                        case .success(let response):
+                            ...
+                        case .failure(let error):
+                            ...
+                        case .none:
+                            // the Destination was removed before the request completed
+                            break
                     }
-                }
-        }
-    }
+                }
+        }
+    }
 
 }
 ```
@@ -244,28 +449,30 @@ Most of the lifecycle and event handling methods on `Destinationable` have match
 * `configureInteractor(_:type:)` – Called automatically when an Interactor is assigned to the Destination. This is a good place to make any initial requests needed to setup the Interactor.
 * `cleanupResources()` – Called when the Destination is about to be removed from the Flow. Use this to stop in-progress Interactor tasks and release resources.
 
-The state model should be created by the Destination's Provider when its `buildDestination` method is called by the Flow. The View holds the state model in a `DestinationStateable`-conforming object. Destinations provides a generic `DestinationInterfaceState` class if your user interface needs no specific state model, however in general you will want to have a custom object for each interface in your app. This interface object is also a good place to put your `EventTypeable` and `InteractorTypeable` enum types to define the events and interactors associated with the Destination.
+The state model should be created by the Destination's Provider when its `buildDestination` method is called by the Flow. The View holds the state model in a `DestinationStateable`-conforming object, or a `NavigationDestinationStateable`-conforming object when the View contains a `NavigationStack`. Destinations provides a generic `DestinationInterfaceState` class if your user interface needs no specific state model, however in general you will want to have a custom object for each interface in your app. This interface object is also a good place to put your `EventTypeable` and `InteractorTypeable` enum types to define the events and interactors associated with the Destination.
 ```swift
 @Observable
-final class NotesInterfaceState: DestinationStateable {
+final class NotesInterfaceState: NavigationDestinationStateable {
 
     @AutoCaseIterable
-    enum Events: EventTypeable {
+    enum Events: EventTypeable {
         ...
-    }
+    }
 
     enum InteractorType: InteractorTypeable {
-        case notes
-    }
+        case notes
+    }
 
     typealias Destination = NavigationViewDestination<Events, NotesView, Routes, AppContentType, AppTabType, InteractorType>
 
     var destination: Destination
+    var navigator: any DestinationPathNavigating = DestinationNavigator()
     var stateModel: NotesState
 
     init(destination: Destination, state: NotesState) {
         self.destination = destination
         self.stateModel = state
+        navigator.navigatorDestinationID = destination.id
     }
 }
 ```
@@ -285,7 +492,7 @@ struct NotesView: NavigatingDestinationInterfacing {
             List(stateModel.items, selection: $destinationState.stateModel.selectedItem) { note in
                 NotesRow(item: note)
             }
-        }
+        })
         <....>
     }
 }
@@ -301,7 +508,7 @@ To really make a Destination a first-party member of the ecosystem we need to de
 `DestinationPresentation` objects should be created to define every Destination presentation a user can initiate. These presentation objects can be reused in multiple destinations (such as presenting an error sheet or account screen), or attached to a specific Destination. There's a few main properties to configure. 
 
 * The `destinationType` property represents the type of Destination to be presented. This should be a value of an enum type of your choosing. Multiple presentations may use the same type. For instance, you could have a `.userProfile` type that is represented in two different `DestinationPresentation`s – presented in your app both in a Profile tab and also appearing in a sheet. This property is optional, but if you intend to display a new Destination then you'll need to define one.
-* The `presentationType` property denotes how a Destination's interface should be presented in the UI, such as in a navigation stack or a sheet. Several types are available that represent system navigation type as well as custom behaviors. More information on each type is available in the [DestinationPresentation](#destinationpresentation) section.
+* The `presentationType` property denotes how a Destination's interface should be presented in the UI, such as in a navigation stack or a sheet. Several types are available that represent system navigation type as well as custom behaviors. Each of the built-in presentation types is described below.
 * The `contentType` property allows you to pass in a content model to supply configuration data or initial data for the Destination's interface.
 * The `assistantType` property allows you to define an assistant which provides additional configuration when the Destination is being presented. In the majority of cases you can just use the `.basic` assistant which Destinations implements internally.
 
@@ -309,12 +516,12 @@ Destinations has several built-in presentation types which `DestinationPresentat
 
 * **`navigationStack(type: NavigationPresentationType)`** This presentation type will add and present a Destination in a navigation stack such as SwiftUI's `NavigationStack` or UIKit's `UINavigationController`.
 * **`tabBar(tab: TabType)`** This presentation type will present a Destination in the specified tab of a tab bar component, such as SwiftUI's `TabView` or UIKit's `UITabBarController`. If no `destinationType` is present in the `DestinationPresentation` model, the specified tab will simply be selected, becoming the active tab within the interface.
-* **`splitView(column: SplitViewColumn)`** This presentation type will present a Destination in a column of a split view interface, such as a `UISplitViewController` or SwiftUI's `NavigationSplitView`. The `column` parameter defines the column of the split view to present the Destination in.
+* **`splitView(column: SplitViewColumn)`** This presentation type will present a Destination in a column of a split view interface, such as a `UISplitViewController` or SwiftUI's `NavigationSplitView`. The `column` parameter defines the column of the split view to present the Destination in. See [Split View collapsing](#split-view-collapsing) for information on showing the column when the split view is collapsed.
 * **`addToCurrent`** This presentation type adds a Destination as a child of the currently-presented Destination. Note that this type only works with UIKit and utilizes `UIViewController`'s `addChild` method.
 * **`replaceCurrent`** This presentation type replaces the currently-presented Destination with a new Destination in system UI components which allow that.
 * **`replaceRoot`** This presentation type removes all active Destinations in the Flow and sets a new root Destination. This is useful in use cases such as a user signing out, where you need to remove all the current UI and present a new screen.
 * **`moveToNearest`** This presentation type finds the nearest Destination of the specified type in the view hierarchy and makes it the current Destination, starting from the current Destination and moving upwards in the hierarchy. Typically this presentation type would be used to move to another Destination's user interface higher in a navigation stack. The target Destination type is specified via the `destinationType` property of the associated ``DestinationPresentation`` model and is required.
-* **`sheet(type: SheetPresentationType, options: SheetPresentationOptions?)`** This presentation type presents (or dismisses) a Destination in a sheet. The `options` parameter allows you to customize how the sheet is presented, configuring SwiftUI-specific options with a `ViewSheetPresentationOptions` model and UIKit-specific options with a `ControllerSheetPresentationOptions` model.
+* **`sheet(type: SheetPresentationType, options: SheetPresentationOptions?)`** This presentation type presents (or dismisses) a Destination in a sheet. The `options` parameter allows you to customize how the sheet is presented, configuring SwiftUI-specific options with a `ViewSheetPresentationOptions` model and UIKit-specific options with a `ControllerSheetPresentationOptions` model. For UIKit, the `configurationClosure` is only called for presentation styles that use one, such as `.pageSheet` and `.formSheet`. See [Sheet sizing](#sheet-sizing) for information on sizing sheets to fit their content.
 * **`destinationPath(path: [DestinationPresentation])`** This presentation type presents a path of multiple Destination objects, useful for providing deep linking functionality or building complex state with one user interaction. Note that the `destinationPath` presentation type will automatically disable the navigation stack presentation animations of all of its Destination presentations to better support deep linking use cases. This default behavior can be overriden by adding a `NavigationStackPresentationOptions` model with its `shouldAnimate` property set to true for each `DestinationPresentation` you want to change.
 * **`custom(presentation: CustomPresentation<DestinationPresentation>)`** This presentation type enables you to present a custom presentation of a Destination. It can be used to support the presentation of custom UI, as well as system components which Destinations does not directly support. The `presentation` parameter allows you to use a `CustomPresentation` model with specialized closures to provide whatever functionality you need.
 
@@ -331,22 +538,22 @@ These `DestinationPresentation`s and `InteractorConfiguration` objects are assig
 ```swift
 struct NotesListProvider: ViewDestinationProviding {
 
-    typealias Destination = NotesView.Destination
+    typealias Destination = NotesView.Destination
     typealias TabType = Destination.TabType
     typealias ContentType = Destination.ContentType
 
-    var presentationsData: [Destination.EventType: DestinationPresentation<DestinationType, AppContentType, TabType>] = [:]
-    var interactorsData: [Destination.EventType : any InteractorConfiguring<Destination.InteractorType>] = [:]
+    var presentationsData: [Destination.EventType: DestinationPresentation<DestinationType, AppContentType, TabType>] = [:]
+    var interactorsData: [Destination.EventType : any InteractorConfiguring<Destination.InteractorType>] = [:]
 
-    init() {
+    init() {
 
         // presentations
-        let noteSelection = DestinationPresentation<DestinationType, ContentType, TabType>(
+        let noteSelection = DestinationPresentation<DestinationType, ContentType, TabType>(
                 destinationType: .noteDetail, 
                presentationType: .navigationStack(type: .present), 
                   assistantType: .basic)
 
-        presentationsData = [.noteButton: noteSelection]
+        presentationsData = [.noteButton: noteSelection]
 
         // interactor requests
         let listAction = InteractorConfiguration<Destination.InteractorType, NotesDatasource>(
@@ -361,7 +568,7 @@ struct NotesListProvider: ViewDestinationProviding {
 
         interactorsData = [.initialRetrieval: listAction, .tapNewNoteButton: addNoteAction]
 
-    }
+    }
 
     <.....>
 }
@@ -385,14 +592,29 @@ let notesProvider = NotesProvider(interactorsData: [.moreButton: paginateAction]
 ```
  As with interface presentation events, Interactor requests are typically made by having the state model call the `performAction(for:content:)` method on the Destination and sending the event type associated with the interactor request.
 
+### Transformers
+
+Destinations has a concept of Transformers. These are simple objects which conform to `ContentTransformable`, and their job is to take one content type and transform it into another one. For instance, you could supply an output transformer that takes the raw response model of an Interactor's API request action and transforms it into a view model used to display within your app. Though transformers are used for different use cases within Destinations, the fact that they all conform to the same protocol means they can be reused across your app.
+
+#### Use cases
+| Use | Where to set it | Conversion type |
+|---|---|---|
+| Handling transformations to and from an Interactor internal types | the `transformer(request:result:)` assistant type of an `InteractorConfiguration` | `ContentType` to the Request's types, and back |
+| Handling transformations to and from a Sequence step's Interactor types | the `transformer(request:result:)` assistant type of an `ActionConfiguration` | `ContentType` to the Request's types, and back |
+| Transforming the result of a custom assistant's Interactor | the custom assistant's `resultTransformer` property | `Request.ResultData` to `ContentType` |
+| Overriding a custom assistant's result transformation in a sequence step | the `resultTransformer` parameter of an `ActionConfiguration` | `Request.ResultData` to `ContentType` |
+| Transforming content types between sequence steps | the `inputTransformer` parameter of `.step(_:inputTransformer:)` | `ContentType` to `ContentType` |
+| Transforming the content type of a branch path's output | the `transformer` parameter of `.branch(when:action:transformer:)` and `.otherwise(_:transformer:)` | `ContentType` to `ContentType` |
+
+To transform content types with the built-in assistants, use the `.transformer(request:result:)` assistant type, for both Interactor events and action sequence steps. A custom assistant can have its own result transformer assigned to it with the `resultTransformer` property, which works for both Interactor events and sequence steps. An `ActionConfiguration`'s `resultTransformer` parameter is only necessary when a sequence step that uses a custom assistant needs a different type conversion than the assistant's own, as described in [Converting a custom assistant's results](#converting-a-custom-assistants-results). Handling transformations of content types is covered in the [Action Sequences guide](ActionSequenceGuide.md#passing-results-between-steps).
+
 ### Interactor assistants
 
-Interactor assistants are conduits between a Destination and its Interactors, mainly used in conjunction with the `performAction(for:content:)` method. They create the actual Request model to be passed to the Interactor based on the interface action type passed to it, and for async assistants they also pass on the result of the Interactor's operation to the Destination. They are defined when creating an `InteractorConfiguration` and there are four types: `basic`, `basicAsync`, `transformer(request:result:)`, and `custom(assistant:)`. The `basic` and `basicAsync` types represent built-in assistants to be used with synchronous and async Interactors respectively.  If the content state passed in with a request is the same type as the Request's `ResultData` type, these assistant types are all you need. If you need to pass in content with the request, this type can also handle that automatically if the content's type is the same as the Request's `RequestContentType`. Otherwise, you will need to use a `transformer` assistant type which bridges request and result content types using the given transformers when the Interactor's `Request.RequestContentType`/`Request.ResultData` differ from the Destination's `ContentType`. Only in cases where you need to supply custom logic or dynamic content state handling would you need to use the `custom` type with a custom assistant.
+Interactor assistants are conduits between a Destination and its Interactors, mainly used in conjunction with the `performAction(for:content:)` method. They create the actual Request model to be passed to the Interactor based on the interface action type passed to it, and for async assistants they also pass on the result of the Interactor's operation to the Destination. They are defined when creating an `InteractorConfiguration` and there are four types: `basic`, `basicAsync`, `transformer(request:result:)`, and `custom(_:)`. The `basic` and `basicAsync` types represent built-in assistants to be used with synchronous and async Interactors respectively.  If the content state passed in with a request is the same type as the Request's `ResultData` type, these assistant types are all you need. If you need to pass in content with the request, this type can also handle that automatically if the content's type is the same as the Request's `RequestContentType`. Otherwise, you will need to use a `transformer` assistant type which converts request and result content types using the given transformers when the Interactor's `Request.RequestContentType`/`Request.ResultData` differ from the Destination's `ContentType`. Only in cases where you need to supply custom logic or dynamic content state handling would you need to use the `custom` type with a custom assistant.
 
+#### Transforming content types with `transformer`
 
-#### Bridging content types with `transformer`
-
-If an async Interactor's `Request.RequestContentType` or `Request.ResultData` differ from the Destination's `ContentType`, you can use the `transformer(request:result:)` assistant type and supply `ContentTransformable` objects to do the conversion for you. These are the same transformer types that are used with ActionSequences, and can be used interchangeably.
+If an async Interactor's `Request.RequestContentType` or `Request.ResultData` differ from the Destination's `ContentType`, you can use the `transformer(request:result:)` assistant type and supply request and result transformers to do the conversion for you. You can use the same assistant type with the same transformers on an action sequence step's `ActionConfiguration`.
 
 * `request` converts the Destination's `ContentType` into the Request's `RequestContentType` before a request is made. Pass `nil` if the Interactor doesn't need any content passed in, or if the two types are already the same.
 * `result` converts the Interactor's `Request.ResultData` into the Destination's `ContentType` after the request completes. Pass `nil` if the two types are already the same.
@@ -419,51 +641,91 @@ struct ColorsResultTransformer: ContentTransformable {
 }
 ```
 
-Destination classes can make async requests of an Interactor assistant through the `asyncRequest(destination:, actionType:, content:)` method and receive the Interactor's Result directly. Custom assistants should create a Request object with the provided action type and any other configuration state, call `performRequest(...)` on the Interactor, and then pass back the result to the Destination. The Destination then forwards this on to the state model. You might also want to use a custom assistant to handle an Interactor which returns an ongoing sequence of values, for instance listening to Core Location updates or consuming updates from a real-time server subscription. You can see an example of this with the Counter tab in the SwiftUI basic example project, which consumes values from an AsyncStream.
+#### Custom assistants
 
-Here's an example custom assistant implementation of `handleAsyncRequest()` where we're requesting the Interactor to add a Note. The Note model is passed via the `content` parameter and then added to the action type, which the assistant then passes in with the NoteRequest to the Interactor. After the operation is complete, the result is passed back and sent on to the Destination via the `handleAsyncInteractorResult()` method.
+A custom async assistant implements the `asyncRequest(destination:actionType:content:)` method and returns the Interactor's Result directly. It should create a Request object with the provided action type and any other configuration state, call `performRequest(interactor:request:)` on the Destination, and return the result. Destinations sends that result back to the state model as the return value of the async `performAction(for:content:)`, and action sequence steps reach the same method through `asyncRequestForAction(destination:actionType:content:resultTransformer:)`, so one implementation serves both. If the Interactor's `ResultData` is the Destination's `ContentType`, that's all you need. Otherwise, convert the result as described in [Converting a custom assistant's results](#converting-a-custom-assistants-results).
+
+Here's an example custom assistant where we're requesting the Interactor to add a Note. The Note model is passed via the `content` parameter and then added to the action type, which the assistant passes in with the NoteRequest to the Interactor before returning its result.
 ```swift
-func handleAsyncRequest<Destination: Destinationable>(destination: Destination, actionType: Request.ActionType, content: ContentType?) async where Destination.InteractorType == InteractorType {
-    
-    switch actionType {
-        case .add:
-            switch content {
-                case .note(model: let note):
-                    let request = NoteRequest(action: .add(note: note))
-                    let result = await destination.performRequest(interactor: interactorType, request: request)
-                    await destination.handleInteractorResult(result: result, for: request)
-                default:
-                    break
-            }
+struct AddNoteAssistant: AsyncInteractorAssisting {
+    typealias InteractorType = NotesView.InteractorType
+    typealias Request = NoteRequest
+    typealias ContentType = AppContentType
+
+    let interactorType: InteractorType = .notes
+    let requestMethod: InteractorRequestMethod = .async
+
+    func asyncRequest<Destination: InteractorResultHandling>(destination: Destination, actionType: Request.ActionType, content: ContentType?) async -> Result<Request.ResultData, Error> where Destination.InteractorType == InteractorType {
+        switch actionType {
+            case .add:
+                guard case .note(model: let note) = content else {
+                    return .failure(DestinationsError.incompatibleType(message: "Adding a note requires a note model."))
+                }
+                let request = NoteRequest(action: .add(note: note))
+                return await destination.performRequest(interactor: interactorType, request: request)
+        }
     }
 }
 ```
+
+You might also want to use a custom assistant to handle an Interactor which returns an ongoing sequence of values, for instance listening to Core Location updates or consuming updates from a real-time server subscription. Because those produce more than one result, such an assistant implements `handleAsyncRequest(destination:actionType:content:)` instead and sends each value to the state model with the Destination's `handleAsyncInteractorResult(result:for:)` method. You can see an example of this with the Counter tab in the SwiftUI basic example project, which consumes values from an AsyncStream.
+
+#### Converting a custom assistant's results
+
+Async results reach the Destination through the assistant's `resolveAsyncRequest(destination:actionType:content:resultTransformer:)` method. The async `performAction(for:content:)` method calls it directly, and action sequence steps call it through `asyncRequestForAction(destination:actionType:content:resultTransformer:)`. Its default implementation calls your `asyncRequest(destination:actionType:content:)` and converts the Interactor's `ResultData` to the Destination's `ContentType`, using the `resultTransformer` passed in by the caller if there is one, or else the assistant's own `resultTransformer` property, or else just does a direct cast.
+
+When a custom assistant's Interactor returns a `ResultData` type that isn't the Destination's `ContentType`, give the assistant a `resultTransformer` property that transforms the result type. An action sequence step that uses the custom assistant can also supply its own result transformer with its `ActionConfiguration`'s `resultTransformer` parameter, which takes precedence over the assistant's `resultTransformer` property.
+```swift
+struct NotesListResultTransformer: ContentTransformable {
+    func transform(input: NotesListResult) throws -> AppContentType {
+        switch input {
+            case .notes(let notes):
+                return .notes(models: notes)
+        }
+    }
+}
+
+struct NotesListAssistant: AsyncInteractorAssisting {
+    typealias InteractorType = NotesView.InteractorType
+    typealias Request = NotesListRequest // its ResultData is NotesListResult
+    typealias ContentType = AppContentType
+
+    let interactorType: InteractorType = .notes
+    let resultTransformer: (any ContentTransformable<NotesListResult, AppContentType>)? = NotesListResultTransformer()
+
+    func asyncRequest<Destination: InteractorResultHandling>(destination: Destination, actionType: Request.ActionType, content: ContentType?) async -> Result<Request.ResultData, Error> where Destination.InteractorType == InteractorType {
+        return await destination.performRequest(interactor: interactorType, request: NotesListRequest(action: actionType))
+    }
+}
+```
+
+If a custom assistant needs custom logic to transform its results, it can override `resolveAsyncRequest(...)` instead. In that case, apply any `resultTransformer` that's passed in first, using its `transform(result:)` method, so that a sequence step's result transformer still takes precedence.
 
 ### Handling an Interactor result
 
 We've shown how to connect an Interactor action to an event request, but how do we handle the result of the operation?  
 
-When using an Interactor that conforms to `AsyncInteractable` and making a request via the Destination's `performAction(for:content:)` method, the Result is passed back directly via an await. If you are using a non-async Interactor, you can use the non-async version of `performAction(for:content:)` and receive the result via the state model's `handleAsyncInteractorResult` method and then cast the response's `ResultData`.
+When using an Interactor that conforms to `AsyncInteractable` and making a request via the Destination's async `performAction(for:content:)` method, the Result is passed back directly via an await. Its success value is the Destination's `ContentType`, already converted from the Interactor's `ResultData` by the assistant. For non-async Interactors you can use the non-async version of `performAction(for:content:)` and receive the result via the state model's `handleInteractorResult(result:for:)` method, and from there cast the response's `ResultData`.
 ```swift
 // In a state model
 Task {
     let result = await destination?.performAction(for: .retrieveNotes, content: content)
     
     switch result {
-        case .success(let response):
-            switch response as? NotesRequest.ResultData {
-                case .notes(models: let notes):
-                    self.items = notes
-                default: break
-            }
-            
+        case .success(.notes(models: let notes)):
+            self.items = notes
+        case .success:
+            break
         case .failure(let error):
             destination?.logError(error: error)
+        case .none:
+            // the Destination was removed before the request completed
+            break
     }
 }
 ```
 
-If you wish to forego passing off requests to the Destination (and thus bypassing the assistant as well) and instead deal directly with an Interactor, such as using a TaskGroup to make multiple requests, you can access the Interactor from the Destination. Making requests of the interactor this way allows you to directly access the request's `ResultData` type in the response, but at the cost of a loss of abstraction of implementation details.
+If you wish to forego passing off requests to the Destination (thus bypassing the assistant as well) and instead deal directly with an Interactor, such as using a TaskGroup to make multiple requests, you can access the Interactor from the Destination. Making requests of the interactor this way allows you to directly access the request's `ResultData` type in the response, but at the cost of a loss of abstraction of implementation details. It's not recommended, but it's available for advanced use cases.
 ```swift
 guard let interactor = destination?.interactor(for: .notes) as? any AsyncInteractable<NotesRequest> else { return }
 Task {
@@ -471,6 +733,8 @@ Task {
     switch result {
         case .success(let response):
             ...
+        case .failure(let error):
+            destination?.logError(error: error)
     }
 }
 ```

@@ -15,6 +15,7 @@ public enum RouteDestinationType: RoutableDestinations {
     public var id: String { rawValue }
 
     case splitView
+    case colorGroups
     case colorsList
     case colorDetail
     
@@ -22,6 +23,8 @@ public enum RouteDestinationType: RoutableDestinations {
         switch self {
             case .splitView:
                 return "splitView"
+            case .colorGroups:
+                return "colorGroups"
             case .colorsList:
                 return "colorsList"
             case .colorDetail:

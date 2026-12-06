@@ -20,6 +20,7 @@ final class HomeViewController: UIViewController, ControllerDestinationInterfaci
     init(destination: Destination) {
         self.destinationState = DestinationInterfaceState(destination: destination)
         super.init(nibName: nil, bundle: nil)
+        self.title = "Home"
     }
     
     required init?(coder: NSCoder) {

@@ -124,8 +124,9 @@ public final class TabBarControllerDestination<ControllerType: TabBarControllerD
         activeTabs = tabs
         
         let childControllers = destinations.compactMap { $0.currentController() }
-        
-        currentController()?.setViewControllers(childControllers, animated: false)
+
+        // UITab-based tabs are customized when they're built, so the tab items only need customizing for viewControllers-based tabs
+        guard assignTabControllers(childControllers, for: tabs) == false else { return }
 
         for (index, destination) in destinations.enumerated() {
             let tab = tabs[index]
@@ -139,10 +140,7 @@ public final class TabBarControllerDestination<ControllerType: TabBarControllerD
         
         if let tab = tab(for: type) {
             selectedTab = tab
-            
-            if let tabIndex = self.tabIndex(for: type) {
-                controller?.selectedIndex = tabIndex
-            }
+            selectTab(type: type)
         } else {
             let template = DestinationsSupport.errorMessage(for: .tabNotFound(message: ""))
             let message = String(format: template, type.tabName)

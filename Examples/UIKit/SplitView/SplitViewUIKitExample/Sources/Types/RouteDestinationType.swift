@@ -13,17 +13,20 @@ import Destinations
 enum AppContentType: ContentTypeable {
     
     case color(model: ColorViewModel)
-    case colors(model: [ColorViewModel])
-    case colorsRequest(request: ColorsRequest)
+    case colorGroup(model: ColorGroupViewModel)
+    case colorGroups(models: [ColorGroupViewModel])
+    case colorGroupsRequest(request: ColorGroupsRequest)
     
     var rawValue: String {
         switch self {
             case .color:
                 return "color"
-            case .colors:
-                return "colors"
-            case .colorsRequest:
-                return "colorsRequest"
+            case .colorGroup:
+                return "colorGroup"
+            case .colorGroups:
+                return "colorGroups"
+            case .colorGroupsRequest:
+                return "colorGroupsRequest"
         }
     }
 }
@@ -39,10 +42,9 @@ public enum RouteDestinationType: String, RoutableDestinations {
     public var id: String { rawValue }
 
     case start
-    case swiftUI
     case splitView
+    case colorGroups
     case colorsList
-    case colorNav
     case colorDetail
 }
 

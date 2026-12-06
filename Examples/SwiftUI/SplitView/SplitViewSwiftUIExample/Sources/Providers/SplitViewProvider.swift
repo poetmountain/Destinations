@@ -25,22 +25,23 @@ struct SplitViewProvider: ViewDestinationProviding, AppDestinationTypes {
                 
         var destinationsForColumns: [NavigationSplitViewColumn: any ViewDestinationable<DestinationType, ContentType, TabType>] = [:]
         
-        // create initial content for each column
-        var childDestinations: [any ViewDestinationable] = []
-        for (column, contentType) in initialContent {
-            let splitViewConfiguration = configuration
-            splitViewConfiguration.destinationType = contentType
-            if contentType == .colorDetail {
-                splitViewConfiguration.contentType = .color(model: ColorViewModel(color: .red, name: "Red"))
+        // create initial content for each column, which starts with the first group of colors and its first color
+        let initialGroup = ColorGroupsDatasource.groups.first
+        for (column, destinationType) in initialContent {
+            let columnConfiguration = configuration.copy()
+            columnConfiguration.destinationType = destinationType
+            if destinationType == .colorsList, let initialGroup {
+                columnConfiguration.contentType = .colorGroup(model: initialGroup)
+            } else if destinationType == .colorDetail, let initialColor = initialGroup?.colors.first {
+                columnConfiguration.contentType = .color(model: initialColor)
             }
             
-            if let destination = appFlow.buildDestination(for: splitViewConfiguration) {
+            if let destination = appFlow.buildDestination(for: columnConfiguration) {
                 destinationsForColumns[column] = destination
-                childDestinations.append(destination)
             }
         }
         
-        let splitViewDestination = Destination(destinationType: DestinationType.splitView, destinationsForColumns: destinationsForColumns, destinationConfigurations: destinationPresentations, parentDestinationID: configuration.parentDestinationID)
+        let splitViewDestination = Destination(destinationType: DestinationType.splitView, destinationsForColumns: destinationsForColumns, columnVisibility: .all, destinationConfigurations: destinationPresentations, parentDestinationID: configuration.parentDestinationID)
 
         let splitView = AppSplitView(destination: splitViewDestination)
         splitViewDestination.assignAssociatedView(view: splitView)

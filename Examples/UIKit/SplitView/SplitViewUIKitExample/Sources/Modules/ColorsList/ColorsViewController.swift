@@ -16,14 +16,11 @@ final class ColorsListInterfaceState: DestinationStateable, AppDestinationTypes 
     @AutoCaseIterable
     enum Events: EventTypeable {
         case color
-        case retrieveInitialColors
 
         var rawValue: String {
             switch self {
                 case .color:
                     return "color"
-                case .retrieveInitialColors:
-                    return "retrieveInitialColors"
             }
         }
 
@@ -151,9 +148,10 @@ final class ColorsViewController: UIViewController, UICollectionViewDelegate, Co
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        title = stateModel.title
         setupUI()
         collectionView.dataSource = dataSource
-
+        updateItems(items: stateModel.items)
     }
 
     private func setupUI() {
@@ -174,7 +172,7 @@ final class ColorsViewController: UIViewController, UICollectionViewDelegate, Co
 
     }
 
-    func updateItems(items: [ColorsRequest.Item]) {
+    func updateItems(items: [ColorViewModel]) {
         self.buildNewCollection(with: items)
     }
 

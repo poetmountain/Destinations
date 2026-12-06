@@ -53,27 +53,35 @@ final class BaseViewController: UIViewController, ControllerDestinationInterfaci
         ]
         let startingDestination = PresentationConfiguration(presentationType: .destinationPath(path: startPath), assistantType: .basic)
 
+        // selecting a group of colors in the primary column shows its shades in the supplementary column
+        let groupSelection = PresentationConfiguration(destinationType: .colorsList,
+                                                       presentationType: .splitView(column: SplitViewColumn(uiKit: .supplementary)),
+                                                       assistantType: .basic)
+
+        // selecting a shade in the supplementary column shows it in the secondary column
         let colorSelection = PresentationConfiguration(destinationType: .colorDetail,
                                                        presentationType: .splitView(column: SplitViewColumn(uiKit: .secondary)),
                                                        assistantType: .basic)
 
  
         let startProvider = StartProvider()
-        let splitViewProvider = SplitViewProvider(initialContent: [.primary: .colorsList, .secondary: .colorNav])
+        let splitViewProvider = SplitViewProvider(initialContent: [.primary: .colorGroups, .supplementary: .colorsList, .secondary: .colorDetail])
         
-        let colorsListRetrieveAction = InteractorConfiguration<ColorsViewController.InteractorType, ColorsDatasource>(interactorType: .colors, actionType: .retrieve, assistantType: .basicAsync)
+        let colorGroupsRetrieveAction = InteractorConfiguration<ColorGroupsViewController.InteractorType, ColorGroupsDatasource>(interactorType: .colorGroups, actionType: .retrieve, assistantType: .basicAsync)
         
-        let colorsListProvider = ColorsListProvider(presentationsData: [.color: colorSelection], interactorsData: [.retrieveInitialColors: colorsListRetrieveAction])
-        let colorContainerProvider = ColorDetailContainerProvider()
+        let colorGroupsListProvider = ColorGroupsListProvider(presentationsData: [.group: groupSelection], interactorsData: [.retrieveInitialGroups: colorGroupsRetrieveAction])
+        let colorsListProvider = ColorsListProvider(presentationsData: [.color: colorSelection])
+        let colorDetailProvider = ColorDetailProvider()
 
         let providers: [RouteDestinationType: any ControllerDestinationProviding] = [
             .start: startProvider,
             .splitView: splitViewProvider,
+            .colorGroups: colorGroupsListProvider,
             .colorsList: colorsListProvider,
-            .colorNav: colorContainerProvider
+            .colorDetail: colorDetailProvider
         ]
         
-        return ControllerFlow<DestinationType, TabType, ContentType>(destinationProviders: providers, startingDestination: startingDestination, routesToIgnore: [.colorDetail, .swiftUI])
+        return ControllerFlow<DestinationType, TabType, ContentType>(destinationProviders: providers, startingDestination: startingDestination)
     }
     
     

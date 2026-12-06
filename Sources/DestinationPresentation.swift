@@ -84,7 +84,9 @@ import SwiftUI
     public weak var tabBarControllerDestination: (any TabBarControllerDestinationable<DestinationType, ContentType, TabType>)?
 #endif
     
-    /// A Boolean which determines whether the activation of the presentation's completion closure, referenced in the ``completionClosure`` property, should be delayed. The default value of this property is `false`.
+    /// A Boolean which determines whether the presentation's completion closure, referenced in the ``completionClosure`` property, should be delayed. The default value of this property is `false`.
+    ///
+    /// - Important: This property doesn't prevent the completion closure from running when the presentation itself completes, so setting it to `true` causes the closure to run a second time when the `View` disappears.
     public var shouldDelayCompletionActivation: Bool = false
     
     /// A Boolean which determines whether the Destination configured by this presentation should become the current one within the `Flowable` and `GroupedDestinationable` objects which manage it. Custom classes which conform to one of these protocols should handle this property appropriately. The default value of this property is `true`.
@@ -93,6 +95,9 @@ import SwiftUI
     ///
     /// - Important: Setting this property to `false` can have side effects on the presentation of future Destinations within `GroupedDestinationable` objects whose placement depends on the location of a previous Destination. For example, if you present a Destination in a non-active child of a  `GroupedDestinationable` object with this property set to `false`, then present another Destination with a `presentationType` of `navigationStack`, depending on how you handle this property the Destination may not be put into the same child of the group because the active child will be different than if this property had been `true`. To overcome this, you would need to use a `presentationType` on the second presentation that targets the same child directly.
     public var shouldSetDestinationAsCurrent: Bool = true
+    
+    /// Determines whether the `NavigationStack` has already removed the Destination from its path, such as from the system back button or the edge swipe gesture. When `true`, a `goBack` navigation runs its bookkeeping without changing the path.
+    var isNavigationPathAlreadyUpdated: Bool = false
         
     /// A completion closure which should be run upon completion of the presentation of the Destination.
     public var completionClosure: ((Bool) -> Void)?
@@ -128,10 +133,6 @@ import SwiftUI
         
         if let shouldDelayCompletionActivation {
             self.shouldDelayCompletionActivation = shouldDelayCompletionActivation
-        }
-        
-        if case .navigationStack(type: .goBack) = presentationType {
-            self.shouldDelayCompletionActivation = true
         }
     }
     
@@ -183,7 +184,9 @@ import SwiftUI
                                 completionClosure?(false)
                             }
                         case .goBack:
-                            navigationDestination.navigateBackInStack(previousPresentationID: id)
+                            if !isNavigationPathAlreadyUpdated {
+                                navigationDestination.navigateBackInStack(previousPresentationID: id)
+                            }
                             completionClosure?(true)
 
                     }
@@ -311,7 +314,8 @@ import SwiftUI
     ///   - currentDestination: A ``ControllerDestinationable`` object, representing the currently presented Destination.
     ///   - parentOfCurrentDestination: A ``ControllerDestinationable`` object, representing the parent of the current Destination.
     ///   - removeDestinationClosure: An optional closure to the run when the Destination is removed from the UI hierarchy.
-    public func handlePresentation(destinationToPresent: (any ControllerDestinationable<DestinationType, ContentType, TabType>)? = nil, rootController: (any ControllerDestinationInterfacing)? = nil, currentDestination: (any ControllerDestinationable)? = nil, parentOfCurrentDestination: (any ControllerDestinationable)? = nil, removeDestinationClosure: RemoveDestinationFromFlowClosure? = nil) {
+    ///   - presentationDelegate: An optional delegate assigned to a popover's presentation controller before the popover is presented, which is notified when the user dismisses the popover.
+    public func handlePresentation(destinationToPresent: (any ControllerDestinationable<DestinationType, ContentType, TabType>)? = nil, rootController: (any ControllerDestinationInterfacing)? = nil, currentDestination: (any ControllerDestinationable)? = nil, parentOfCurrentDestination: (any ControllerDestinationable)? = nil, removeDestinationClosure: RemoveDestinationFromFlowClosure? = nil, presentationDelegate: (any UIAdaptivePresentationControllerDelegate)? = nil) {
         
         switch presentationType {
         case .navigationStack(type: let navigationType):
@@ -371,16 +375,12 @@ import SwiftUI
         case .splitView(let columnModel):
             if let splitViewDestination = currentDestination as? any SplitViewControllerDestinationable<DestinationType, ContentType, TabType>, let column = columnModel.uiKit {
                 
-                if let swiftUIContainer = splitViewDestination.currentDestination(for: column) as? any SwiftUIContainerDestinationable<DestinationType, ContentType, TabType> {
-                    // only pass the presentation to the SwiftUI container if it contains a NavigationStack
-                    if let currentViewDestination = swiftUIContainer.viewFlow?.activeDestinations.last as? any ViewDestinationable, swiftUIContainer.viewFlow?.findNavigatorInViewHierarchy(searchDestination: currentViewDestination) != nil {
-                        swiftUIContainer.presentDestination(presentation: self)
-                        completionClosure?(true)
+                // only pass the presentation to a SwiftUI container in the column if it contains a NavigationStack, otherwise the column's Destination is replaced
+                if let swiftUIContainer = splitViewDestination.currentDestination(for: column) as? any SwiftUIContainerDestinationable<DestinationType, ContentType, TabType>, let currentViewDestination = swiftUIContainer.viewFlow?.activeDestinations.last as? any ViewDestinationable, swiftUIContainer.viewFlow?.findNavigatorInViewHierarchy(searchDestination: currentViewDestination) != nil {
+                    swiftUIContainer.presentDestination(presentation: self)
+                    splitViewDestination.showColumnIfCollapsed(column)
+                    completionClosure?(true)
 
-                    } else {
-                        completionClosure?(false)
-
-                    }
                 } else if let destinationToPresent {
                     splitViewDestination.presentDestination(destination: destinationToPresent, in: column, removeDestinationFromFlowClosure: removeDestinationClosure)
                     completionClosure?(true)
@@ -441,7 +441,7 @@ import SwiftUI
                         removeDestinationClosure?(currentDestination.id)
                         
                     } else {
-                        currentController.removeFromParent()
+                        parent?.detach(viewController: currentController)
                         parent?.attach(viewController: newController)
                         removeDestinationClosure?(currentDestination.id)
                     }
@@ -474,9 +474,7 @@ import SwiftUI
             }
                             
             if let options = options?.uiKit {
-                if let configurationClosure = options.configurationClosure, let presentationController = sheetController.sheetPresentationController {
-                    configurationClosure(presentationController)
-                }
+                // The presentation style, transition style, and transitioning delegate are set before the sheet presentation controller is accessed. Accessing it creates the presentation controller with the controller's current presentation style, and changes after that have no effect until the controller is presented again.
                 if let presentationStyle = options.presentationStyle {
                     sheetController.modalPresentationStyle = presentationStyle
                 }
@@ -485,6 +483,32 @@ import SwiftUI
                 }
                 sheetController.transitioningDelegate = options.transitionDelegate
 
+                if let configurationClosure = options.configurationClosure, let presentationController = sheetController.sheetPresentationController {
+                    configurationClosure(presentationController)
+                }
+
+                if let popoverConfigurationClosure = options.popoverConfigurationClosure, let popoverController = sheetController.popoverPresentationController {
+                    popoverConfigurationClosure(popoverController, presentingController)
+                }
+            }
+
+            // UIKit throws an exception when a popover without an anchor is presented, so a popover without one is centered over the presenting controller's view without an arrow.
+            if let popoverController = sheetController.popoverPresentationController, popoverController.sourceView == nil, popoverController.sourceItem == nil, popoverController.barButtonItem == nil, let presentingView = presentingController.viewIfLoaded {
+                popoverController.sourceView = presentingView
+                popoverController.sourceRect = CGRect(x: presentingView.bounds.midX, y: presentingView.bounds.midY, width: 0, height: 0)
+                popoverController.permittedArrowDirections = []
+                DestinationsSupport.logger.log("The popover for \(String(describing: type(of: sheetController))) has no anchor, so it was centered over the presenting controller's view. Set an anchor in the popoverConfigurationClosure of its ControllerSheetPresentationOptions.", category: .error, level: .warning)
+            }
+
+            // In iOS 26 and later, a popover's default background doesn't match content with an opaque background, which leaves its arrow a different color than the content. Unless the popover configuration closure set a background color, the popover's background matches the content's.
+            if let popoverController = sheetController.popoverPresentationController, popoverController.backgroundColor == nil {
+                sheetController.loadViewIfNeeded()
+                popoverController.backgroundColor = sheetController.viewIfLoaded?.backgroundColor
+            }
+
+            // A popover's delegate is assigned before the popover is presented, unless the popover configuration closure assigned one. A popover which adapts to a sheet in a compact size class, such as on iPhone, only reports the user's dismissal of the sheet to a delegate it had when it was presented.
+            if let popoverController = sheetController.popoverPresentationController, popoverController.delegate == nil, let presentationDelegate {
+                (popoverController as UIPresentationController).delegate = presentationDelegate
             }
             
             let isAnimated: Bool = options?.uiKit?.isAnimated ?? true

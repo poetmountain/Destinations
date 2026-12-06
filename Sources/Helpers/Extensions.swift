@@ -11,9 +11,21 @@ import UIKit
 
 extension UIViewController {
     
+    /// Adds a view controller as a child of this view controller, and constrains its view to fill this controller's view.
+    /// - Parameter viewController: The view controller to add.
     public func attach(viewController: UIViewController) {
         self.addChild(viewController)
         self.view.addSubview(viewController.view)
+
+        // A view controller's view starts out sized to the main screen, which can differ from this controller's view, such as on the inner display of iPhone Duo, so the child's view is constrained to fill this controller's view
+        viewController.view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            viewController.view.topAnchor.constraint(equalTo: self.view.topAnchor),
+            viewController.view.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
+            viewController.view.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
+            viewController.view.trailingAnchor.constraint(equalTo: self.view.trailingAnchor)
+        ])
+
         viewController.didMove(toParent: self)
     }
     

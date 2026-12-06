@@ -17,7 +17,7 @@ struct ColorDetailProvider: ViewDestinationProviding, DestinationTypes {
     public var interactorsData: [Destination.EventType : any InteractorConfiguring<Destination.InteractorType>] = [:]
 
     init() {
-        let options = ViewSheetPresentationOptions(presentationMode: .sheet)
+        let options = ViewSheetPresentationOptions(presentationMode: .sheet, presentationDetents: [.fitsContent])
         let sheetPresent = DestinationPresentation<DestinationType, ContentType, TabType>(
             destinationType: .dynamic,
             presentationType: .sheet(type: .present, options: SheetPresentationOptions(swiftUI: options)),

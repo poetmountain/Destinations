@@ -10,6 +10,8 @@
 import SwiftUI
 
 /// A `ViewModifier` that adds a custom back button for `NavigationStack` views, which allows integration with ``NavigatingViewDestinationable``-conforming Views.
+///
+/// > Note: This modifier is optional. Destinations tracks navigation from the system back button and swipe gestures automatically. Because this modifier hides the system back button, it also disables the system's swipe-back gestures and the back button's history menu.
 public struct BackNavigationModifier: ViewModifier {
     
     /// The button image to show for the back button.
@@ -81,6 +83,8 @@ public struct BackNavigationModifier: ViewModifier {
 public extension View {
 
     /// Adds a replacement button for `View`s being presented in a `NavigationStack`.
+    ///
+    /// > Note: This modifier is optional. Destinations tracks navigation from the system back button and swipe gestures automatically. Because this modifier hides the system back button, it also disables the system's swipe-back gestures and the back button's history menu.
     /// - Parameters:
     ///   - buttonImage: The button image to show for the back button.
     ///   - useGlassBackground: Determines whether the Liquid Glass background should be shown in iOS 26. The default visibility is `automatic`.
