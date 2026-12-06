@@ -28,7 +28,7 @@ jobs:
           - xcode: "Xcode_26.6"
             swift: "6.3"
             runner: macos-26
-          - xcode: "Xcode_27.0"
+          - xcode: "Xcode_27.1"
             swift: "6.4"
             runner: xcode-27
     steps:
